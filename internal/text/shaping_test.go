@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	gtfont "github.com/go-text/typesetting/font"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
@@ -46,6 +47,19 @@ func systemFont(t *testing.T, candidates ...string) []byte {
 	}
 	t.Skipf("none of the candidate fonts exists: %v", candidates)
 	return nil
+}
+
+// existingSystemFont returns the path of the first candidate font that
+// exists, or skips the test. Unlike systemFont it does not read the file.
+func existingSystemFont(t *testing.T, candidates ...string) string {
+	t.Helper()
+	for _, path := range candidates {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	t.Skipf("none of the candidate fonts exists: %v", candidates)
+	return ""
 }
 
 // requireComplexText skips the test when the HarfBuzz/FreeType engine is not
@@ -413,8 +427,28 @@ func TestFontFallbackDiscoveryAndLifecycle(t *testing.T) {
 		var lookups, reads int
 		origLookup, origRead := lookupSystemFont, readFontFile
 		t.Cleanup(func() { lookupSystemFont, readFontFile = origLookup, origRead })
-		lookupSystemFont = func(r rune) (FontRef, error) { lookups++; return origLookup(r) }
 		readFontFile = func(path string) ([]byte, error) { reads++; return origRead(path) }
+		if ShapingEngine() == "go-text" {
+			// On Linux the pure-Go engine has no fontconfig (systemFontPath
+			// is nil), so the real lookupSystemFont answers an empty ref and
+			// discovery falls through to the fontscan index, which parses
+			// system font files itself and never consults readFontFile. The
+			// lookupSystemFont/readFontFile seam is the engine's production
+			// fallback path — ResolveFace consults it before fontscan and it
+			// is the discovery path on Windows — so inject discovery through
+			// it and isolate the fontscan index to assert the identical
+			// caching contract the cgo engine fulfills through fontconfig.
+			cjk := existingSystemFont(t, sourceHanSansSC, notoSansCJK)
+			origScan := fontScanLookup
+			t.Cleanup(func() { fontScanLookup = origScan })
+			fontScanLookup = nil
+			lookupSystemFont = func(r rune) (FontRef, error) {
+				lookups++
+				return FontRef{Path: cjk}, nil
+			}
+		} else {
+			lookupSystemFont = func(r rune) (FontRef, error) { lookups++; return origLookup(r) }
+		}
 		if _, err := face.Layout("中"); err != nil {
 			t.Fatalf("Layout(中) error = %v", err)
 		}
@@ -478,6 +512,33 @@ func TestFontFallbackDiscoveryAndLifecycle(t *testing.T) {
 		}
 		if lookups != 0 {
 			t.Errorf("fontconfig lookups with covering primary font = %d, want 0", lookups)
+		}
+	})
+
+	t.Run("fontscanDiscoveryRendersInk", func(t *testing.T) {
+		if ShapingEngine() != "go-text" {
+			t.Skip("system fontscan discovery is the pure-Go engine's path")
+		}
+		// End-to-end proof of the default Linux discovery path: with the real
+		// (empty) lookupSystemFont seam, CJK runes resolve through the pure-Go
+		// fontscan index and the fallback ink actually rasterizes.
+		face := newCJKFreeFace(t)
+		var scans int
+		origScan := fontScanLookup
+		t.Cleanup(func() { fontScanLookup = origScan })
+		fontScanLookup = func(r rune) *gtfont.Face { scans++; return origScan(r) }
+		layout, err := face.Layout("中")
+		if err != nil {
+			t.Fatalf("Layout(中) error = %v", err)
+		}
+		if scans == 0 {
+			t.Error("fontscan index was never consulted for a CJK rune")
+		}
+		if len(layout.Missing) != 0 {
+			t.Errorf("Missing = %v, want none (fontscan resolved 中)", layout.Missing)
+		}
+		if inkIn(layout.Bitmap, 0, 0, layout.Bitmap.Width, layout.Bitmap.Height) == 0 {
+			t.Error("fontscan fallback bitmap has no ink")
 		}
 	})
 

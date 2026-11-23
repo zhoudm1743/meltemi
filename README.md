@@ -16,6 +16,9 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - 链式 `App` / `Window` / `Component` API
 - `Column`、`Row`、`Stack`、`Scroll`、`Spacer`
 - `Label`、`Button`、`Input`、`Password`、`Checkbox`、`Image`、`TextArea`
+- `RadioGroup`、`Select`、`Slider`、`ProgressBar` 表单控件
+- `Tabs` 页签：非活动页保留状态，但不绘制、不命中、不参与 Tab 焦点
+- `Modal` 模态遮罩和 `Tooltip` 被动悬停提示，均复用窗口 Overlay
 - 多窗口、无边框窗口、窗口图标和生命周期配置
 - 自绘菜单栏、子菜单、快捷键和 Overlay/Popup
 - StatusNotifierItem 托盘与 dbusmenu 菜单
@@ -222,6 +225,7 @@ _ = dialog // 可通过 dialog.Close() 主动取消
 | --- | --- |
 | `go run ./cmd/meltemi-login` | 链式登录窗口 |
 | `go run ./cmd/meltemi-ui-basic` | 多窗口基础组件 |
+| `go run ./cmd/meltemi-widgets` | 新组件综合演示：表单绑定、页签、模态和提示 |
 | `go run ./cmd/meltemi-layout` | 布局、图片、Checkbox 和透明度 |
 | `go run ./cmd/meltemi-notes` | 多行编辑与撤销/重做 |
 | `go run ./cmd/meltemi-text` | 中文、连字、组合符、阿拉伯文和混合方向 |
@@ -252,6 +256,7 @@ GL 包的 race 命令使用 `checkptr=0` 规避当前 go-gl 版本的指针检�
 ```bash
 go run ./cmd/meltemi-layout --smoke
 go run ./cmd/meltemi-menu --smoke
+go run ./cmd/meltemi-widgets --smoke
 go run ./cmd/meltemi-tray --smoke
 go run ./cmd/meltemi-dialog --smoke
 
@@ -282,6 +287,9 @@ MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-ime --smoke
 - Grapheme 边界采用文档化子集，不是完整 UAX#29 实现。
 - 彩色 emoji 尚未实现，部分字符使用灰度字体或 notdef。
 - 不是完整 CSS、浏览器布局或富文本编辑器。
+- 新表单组件当前只支持字符串选项和数值绑定，不包含虚拟化 List/Table/Tree、动画或完整无障碍。
+- `meltemi-widgets --smoke` 覆盖公开 API 的值更新、页签切换、Modal 开关和 Tooltip 内容/取消路径；Select 弹层与 Tooltip 悬停时序需要真实指针注入，由 `ui` 包内部测试覆盖，不据此声称视觉验证。
+- Video 多媒体组件尚未实现，属于独立后续路线：视频解码、音频同步、逐帧纹理上传、播放/暂停/定位/音量控制及可选硬件加速。本轮未引入或承诺 FFmpeg、音频、硬件加速后端。
 - 托盘图标的显示位置和点击行为依赖桌面宿主。
 - 多显示器、分数缩放的实际视觉效果仍需验证。
 - 暂不公开任意自定义 Measure/Arrange/Paint 或 Canvas API。

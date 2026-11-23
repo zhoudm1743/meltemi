@@ -32,6 +32,17 @@ type theme struct {
 	checkboxChecked            render.Color
 	checkboxCheckMark          render.Color
 
+	sliderTrack         render.Color
+	sliderTrackDisabled render.Color
+	sliderFill          render.Color
+	sliderFillDisabled  render.Color
+
+	tabStripBackground       render.Color
+	tabTitleActiveBackground render.Color
+	tabTitleSeparator        render.Color
+
+	modalBackdrop render.Color
+
 	focusBorder render.Color
 }
 
@@ -60,6 +71,17 @@ var defaultTheme = &theme{
 	checkboxBorder:             color(0.55, 0.55, 0.55),
 	checkboxChecked:            color(0.25, 0.47, 0.85),
 	checkboxCheckMark:          color(1, 1, 1),
+
+	sliderTrack:         color(0.85, 0.85, 0.85),
+	sliderTrackDisabled: color(0.93, 0.93, 0.93),
+	sliderFill:          color(0.25, 0.47, 0.85),
+	sliderFillDisabled:  color(0.72, 0.80, 0.93),
+
+	tabStripBackground:       color(0.94, 0.94, 0.94),
+	tabTitleActiveBackground: color(1, 1, 1),
+	tabTitleSeparator:        color(0.70, 0.70, 0.70),
+
+	modalBackdrop: render.Color{R: 0, G: 0, B: 0, A: 0.45},
 
 	focusBorder: color(0.25, 0.47, 0.85),
 }

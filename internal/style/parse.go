@@ -7,21 +7,32 @@ import (
 )
 
 var componentTypes = map[string]bool{
-	"Column":   true,
-	"Row":      true,
-	"Stack":    true,
-	"Scroll":   true,
-	"Spacer":   true,
-	"Label":    true,
-	"Button":   true,
-	"Input":    true,
-	"Password": true,
-	"TextArea": true,
-	"Checkbox": true,
-	"Image":    true,
-	"MenuBar":  true,
-	"MenuItem": true,
+	"Column":      true,
+	"Row":         true,
+	"Stack":       true,
+	"Scroll":      true,
+	"Spacer":      true,
+	"Label":       true,
+	"Button":      true,
+	"Input":       true,
+	"Password":    true,
+	"TextArea":    true,
+	"Checkbox":    true,
+	"RadioGroup":  true,
+	"Select":      true,
+	"Slider":      true,
+	"ProgressBar": true,
+	"Tabs":        true,
+	"Modal":       true,
+	"Tooltip":     true,
+	"Image":       true,
+	"MenuBar":     true,
+	"MenuItem":    true,
 }
+
+// supportedComponentTypes lists the selectable component type names in
+// declaration order for parser error messages.
+const supportedComponentTypes = "Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, RadioGroup, Select, Slider, ProgressBar, Tabs, Modal, Tooltip, Image, MenuBar, MenuItem"
 
 var statesByName = map[string]State{
 	"hover":    StateHover,
@@ -213,7 +224,7 @@ func (p *parser) parseSelector() (Selector, error) {
 	case isIdentStart(r):
 		name, _ := p.readIdent()
 		if !componentTypes[name] {
-			return Selector{}, p.errorf(startLine, startCol, "unknown component type %q (supported: Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, Image, MenuBar, MenuItem)", name)
+			return Selector{}, p.errorf(startLine, startCol, "unknown component type %q (supported: %s)", name, supportedComponentTypes)
 		}
 		sel = Selector{Kind: TypeSelector, Name: name}
 	default:

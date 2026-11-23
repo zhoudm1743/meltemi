@@ -231,6 +231,20 @@ func resolvedComponentOpacity(c component) float64 {
 		resolved = c.resolved
 	case *CheckboxWidget:
 		resolved = c.resolved
+	case *RadioGroupWidget:
+		resolved = c.resolved
+	case *SelectWidget:
+		resolved = c.resolved
+	case *SliderWidget:
+		resolved = c.resolved
+	case *ProgressBarWidget:
+		resolved = c.resolved
+	case *TabsWidget:
+		resolved = c.resolved
+	case *ModalWidget:
+		resolved = c.resolved
+	case *TooltipWidget:
+		resolved = c.resolved
 	case *ImageWidget:
 		resolved = c.resolved
 	case *InputWidget:
@@ -257,6 +271,18 @@ func drawResolvedComponent(ctx *drawContext, c component) {
 	case *ButtonWidget:
 		c.drawStyled(ctx, c.resolved)
 	case *CheckboxWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *RadioGroupWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *SelectWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *SliderWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *ProgressBarWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *ModalWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *TooltipWidget:
 		c.drawStyled(ctx, c.resolved)
 	case *ImageWidget:
 		c.drawStyled(ctx, c.resolved)
@@ -298,6 +324,31 @@ func setTreeClipboard(root component, clipboard textClipboard) {
 	root.walk(func(c component) {
 		if receiver, ok := c.(clipboardReceiver); ok {
 			receiver.setClipboard(clipboard)
+		}
+	})
+}
+
+// dormantSubtreeWalker is implemented by containers that keep subtrees out
+// of walk — Tabs hides its inactive pages — so tree-wide resource cleanup can
+// reach every subtree instead of only the visible one.
+type dormantSubtreeWalker interface {
+	walkDormant(visit func(component))
+}
+
+// walkEveryComponent visits root and every descendant, including the dormant
+// subtrees that walk cannot reach, so cleanup releases resources owned by
+// hidden content too. Visiting a component twice is harmless for every
+// cleanup that uses this helper.
+func walkEveryComponent(root component, visit func(component)) {
+	if root == nil {
+		return
+	}
+	root.walk(func(c component) {
+		visit(c)
+		if dormant, ok := c.(dormantSubtreeWalker); ok {
+			dormant.walkDormant(func(child component) {
+				walkEveryComponent(child, visit)
+			})
 		}
 	})
 }

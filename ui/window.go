@@ -58,6 +58,176 @@ type Window struct {
 	overlayDismissedPress  bool
 	overlayDismissedButton driver.MouseButton
 	overlayTeardown        int
+	tooltips               map[*TooltipWidget]struct{}
+	// destroyed marks a window whose native resources were released by
+	// destroy or finalize; Show recreates them and clears the flag. Queued
+	// modal shows settle instead of pushing onto a destroyed window.
+	destroyed bool
+}
+
+// popupBounds measures root and places it as an anchored popup: at least as
+// wide as the anchor so the list covers its control, positioned below the
+// anchor and clamped into the window viewport the way menu popups are. It
+// reports false when the window has no usable viewport yet.
+func (w *Window) popupBounds(root component, anchor render.Rect) (render.Rect, bool) {
+	viewport := Size{}
+	if w.target != nil {
+		size := w.target.Size()
+		viewport = Size{Width: float64(size.Width), Height: float64(size.Height)}
+	} else if reporter, ok := w.root.(boundsReporter); ok {
+		bounds := reporter.arrangedBounds()
+		viewport = Size{Width: bounds.Width, Height: bounds.Height}
+	}
+	if viewport.Width <= 0 || viewport.Height <= 0 {
+		return render.Rect{}, false
+	}
+	if w.app != nil && w.app.face != nil {
+		if err := w.app.applyStyleTree(root, w.app.sheet); err != nil {
+			w.app.noteErr(err)
+			return render.Rect{}, false
+		}
+	}
+	measured := root.measure(Constraints{Max: viewport})
+	width := min(max(measured.Width, anchor.Width), viewport.Width)
+	height := min(measured.Height, viewport.Height)
+	x := min(max(anchor.X, 0), viewport.Width-width)
+	y := min(max(anchor.Y+anchor.Height, 0), viewport.Height-height)
+	return render.Rect{X: x, Y: y, Width: width, Height: height}, true
+}
+
+// showPopup implements popupService. It pushes the popup overlay above the
+// current topmost input layer and chains it to that layer — the root for a
+// top-level select, the modal layer for a select inside a dialog, mirroring
+// how submenus chain to their menu — so an outside press removes the popup
+// through the descendant chain and closing the modal tears its popups down
+// too. It focuses the popup so
+// the arrow keys work immediately, and arranges for dismiss to run on any
+// close — commit, Escape, outside click or teardown — followed by returning
+// the keyboard focus to owner while the window is still interactive. During
+// overlay teardown pushOverlay refuses, so a late popup can never open and
+// dismiss never runs twice.
+func (w *Window) showPopup(root component, anchor render.Rect, owner component, dismiss func()) bool {
+	if root == nil {
+		return false
+	}
+	bounds, ok := w.popupBounds(root, anchor)
+	if !ok {
+		return false
+	}
+	closed := false
+	layer := w.pushOverlay(root, bounds, func() {
+		if closed {
+			return
+		}
+		closed = true
+		if dismiss != nil {
+			dismiss()
+		}
+		w.focusPopupOwner(owner)
+	}, w.topActiveOverlay())
+	if layer == nil {
+		return false
+	}
+	if f, ok := root.(focusableComponent); ok && f.focusable() && w.router != nil {
+		w.router.setFocus(f)
+	}
+	return true
+}
+
+// focusPopupOwner returns the keyboard focus to the component that owned the
+// popup, unless the window is being torn down, the owner can no longer hold
+// focus, or the owner has left the tree the router dispatches to — for
+// example because its page was hidden while the popup closed. Focus must
+// never land on a component that no longer receives events.
+func (w *Window) focusPopupOwner(owner component) {
+	if owner == nil || w.overlayTeardown > 0 || w.router == nil {
+		return
+	}
+	if !w.routedTreeContains(owner) {
+		return
+	}
+	f, ok := owner.(focusableComponent)
+	if !ok || !f.focusable() {
+		return
+	}
+	w.router.setFocus(f)
+}
+
+// routedTreeContains reports whether c is part of the tree the router
+// currently dispatches events to.
+func (w *Window) routedTreeContains(c component) bool {
+	if w.router == nil || w.router.root == nil {
+		return false
+	}
+	found := false
+	w.router.root.walk(func(candidate component) {
+		if candidate == c {
+			found = true
+		}
+	})
+	return found
+}
+
+// hidePopup implements popupService by dismissing the overlay showing root
+// when it is still on the stack; the overlay removal runs the dismiss
+// callback showPopup installed.
+func (w *Window) hidePopup(root component) {
+	if root == nil {
+		return
+	}
+	for i, layer := range w.overlays {
+		if layer.root == root {
+			w.removeOverlays(i)
+			return
+		}
+	}
+}
+
+// showTooltip implements tooltipService. It pushes the popup as a passive,
+// display-only overlay: the popup draws above everything but never
+// activates the event router root, so showing and hiding it cannot clear or
+// steal the keyboard focus. dismiss runs exactly once on every close path.
+func (w *Window) showTooltip(root component, anchor render.Rect, dismiss func()) bool {
+	if root == nil {
+		return false
+	}
+	bounds, ok := w.popupBounds(root, anchor)
+	if !ok {
+		return false
+	}
+	closed := false
+	layer := w.pushPassiveOverlay(root, bounds, func() {
+		if closed {
+			return
+		}
+		closed = true
+		if dismiss != nil {
+			dismiss()
+		}
+	})
+	return layer != nil
+}
+
+// hideTooltip implements tooltipService by dismissing the passive overlay
+// showing root. A passive layer is removed alone — spliced out of the stack
+// without touching the independent layers above it — unlike an active popup,
+// whose removal also dismisses its descendant chain.
+func (w *Window) hideTooltip(root component) {
+	if root == nil {
+		return
+	}
+	for i, layer := range w.overlays {
+		if layer.root != root {
+			continue
+		}
+		if !layer.passive {
+			w.removeOverlays(i)
+			return
+		}
+		w.overlays = append(w.overlays[:i], w.overlays[i+1:]...)
+		w.finishOverlayRemoval([]*overlay{layer})
+		return
+	}
 }
 
 func (w *Window) reportDuplicateIDs() {
@@ -250,6 +420,7 @@ func (w *Window) replaceRoot(content component, menus []*MenuModel) error {
 	}
 	w.cancelComposition()
 	w.clearOverlaysForTeardown()
+	w.unregisterTreeTooltips(w.root)
 	detachTreeComposition(w.root)
 	w.root = root
 	w.content = content
@@ -257,6 +428,8 @@ func (w *Window) replaceRoot(content component, menus []*MenuModel) error {
 	w.menus = append([]*MenuModel(nil), menus...)
 	w.reportDuplicateIDs()
 	setTreeClipboard(root, targetClipboard(w.target))
+	setTreePopupService(root, w)
+	setTreeTooltipService(root, w)
 	if w.target != nil {
 		w.router = newEventRouter(root)
 		w.router.setMenuRoots(w.menus...)
@@ -343,6 +516,7 @@ func (w *Window) Close() error {
 
 func (w *Window) show() error {
 	if w.target != nil {
+		w.destroyed = false
 		w.target.Show()
 		w.visible = true
 		w.setCompositionEnabled(true)
@@ -398,6 +572,7 @@ func (w *Window) show() error {
 	w.router.setMenuRoots(w.menus...)
 	w.configureComposition()
 	w.app.addWindow(w)
+	w.destroyed = false
 	native.SetHandler(w.handleEvent)
 	target.Show()
 	w.visible = true
@@ -425,6 +600,7 @@ func (w *Window) requestClose() error {
 func (w *Window) destroy(applyLastWindowPolicy bool) error {
 	w.cancelComposition()
 	w.clearOverlaysForTeardown()
+	w.destroyed = true
 	if w.target == nil || w.renderer == nil {
 		return nil
 	}
@@ -462,6 +638,7 @@ func (w *Window) destroy(applyLastWindowPolicy bool) error {
 func (w *Window) finalize() error {
 	w.cancelComposition()
 	w.clearOverlaysForTeardown()
+	w.destroyed = true
 	target := w.target
 	r := w.renderer
 	var first error
@@ -540,7 +717,7 @@ func (w *Window) handleEvent(event driver.Event) {
 			}
 		}
 	case driver.EventResize:
-		w.dismissMenuOverlays()
+		w.resizeOverlays(event.Size.Width, event.Size.Height)
 		if w.onResize != nil {
 			w.onResize(event.Size.Width, event.Size.Height)
 		}
@@ -555,6 +732,7 @@ func (w *Window) handleEvent(event driver.Event) {
 		if w.router == nil {
 			return
 		}
+		tooltipRedraw := w.observeTooltipPointer(event)
 		handled, redraw, routed := w.routeOverlayEvent(event)
 		if !routed {
 			handled, redraw = w.router.Handle(event)
@@ -563,7 +741,7 @@ func (w *Window) handleEvent(event driver.Event) {
 			w.onCancel()
 			redraw = true
 		}
-		if redraw || invalidated {
+		if redraw || tooltipRedraw || invalidated {
 			if err := w.redraw(); err != nil {
 				w.app.fail(fmt.Errorf("ui: redraw: %w", err))
 			}

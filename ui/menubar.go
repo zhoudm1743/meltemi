@@ -394,36 +394,6 @@ func (w *Window) reconcileMenuOverlays() bool {
 	return changed
 }
 
-func isMenuOverlay(layer *overlay) bool {
-	popup, ok := layer.root.(*menuBarWidget)
-	return ok && popup.popup
-}
-
-func (w *Window) dismissMenuOverlays() bool {
-	removedSet := make(map[*overlay]bool)
-	var removed []*overlay
-	survivors := make([]*overlay, 0, len(w.overlays))
-	for _, layer := range w.overlays {
-		if isMenuOverlay(layer) {
-			removedSet[layer] = true
-			removed = append(removed, layer)
-		} else {
-			survivors = append(survivors, layer)
-		}
-	}
-	if len(removed) == 0 {
-		return false
-	}
-	w.overlays = survivors
-	for _, layer := range survivors {
-		for layer.parent != nil && removedSet[layer.parent] {
-			layer.parent = layer.parent.parent
-		}
-	}
-	w.finishOverlayRemoval(removed)
-	return true
-}
-
 func (i *menuItemWidget) handleEvent(event driver.Event) (handled, redraw bool) {
 	if !i.actionable() {
 		return false, false

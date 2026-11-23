@@ -531,7 +531,9 @@ func goTextOutlineRect(g *goTextGlyph, physical, xRatio float64) (image.Rectangl
 	minX, minY := math.Inf(1), math.Inf(1)
 	maxX, maxY := math.Inf(-1), math.Inf(-1)
 	for _, seg := range g.outline.Segments {
-		for _, p := range seg.Args {
+		// Only the leading arg slots are meaningful; the remaining ones stay
+		// zero and would drag the rect to the baseline if counted.
+		for _, p := range seg.ArgsSlice() {
 			x := penX + float64(p.X)*scaleXf
 			y := -(offY + float64(p.Y)*scaleY)
 			minX, maxX = min(minX, x), max(maxX, x)

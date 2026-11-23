@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/zhoudm1743/meltemi/internal/render"
 	internalstyle "github.com/zhoudm1743/meltemi/internal/style"
+	"github.com/zhoudm1743/meltemi/internal/text"
 )
 
 type edgePadding struct {
@@ -33,6 +34,7 @@ type componentStyle struct {
 	borderStyled      bool
 	borderColorStyled bool
 	borderWidthStyled bool
+	backgroundStyled  bool
 }
 
 func defaultComponentStyle() componentStyle {
@@ -47,6 +49,7 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	for _, name := range []string{"background", "background-color"} {
 		if color, ok := styleColor(values, name); ok {
 			s.background = color
+			s.backgroundStyled = true
 		}
 	}
 	if color, ok := styleColor(values, "color"); ok {
@@ -172,6 +175,145 @@ func buttonComponentStyle(button *ButtonWidget, resolved internalstyle.Resolved)
 	return s
 }
 
+// radioGroupComponentStyle resolves the indicator and labels of a radio
+// group. The stylesheet background fills the indicator interior (the theme's
+// accent dot by default when the option is selected) and border values style
+// the ring; width, height and padding grow the natural indicator-plus-label
+// size the way Checkbox does.
+func radioGroupComponentStyle(rg *RadioGroupWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = defaultTheme.checkboxBackground
+	s.text = defaultTheme.buttonText
+	if !rg.enabled {
+		s.background = defaultTheme.checkboxBackgroundDisabled
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	s.borderColor = defaultTheme.checkboxBorder
+	s.borderWidth = radioBorderWidth
+	labelWidth := 0.0
+	height := 0.0
+	for i, rowHeight := range rg.rowHeights() {
+		height += rowHeight
+		if i < len(rg.blocks) {
+			labelWidth = max(labelWidth, float64(rg.blocks[i].rasterize().Width))
+		}
+	}
+	s.width = 0
+	s.height = 0
+	if len(rg.blocks) > 0 {
+		s.width = radioIndicatorSize + radioTextGap + labelWidth
+		s.height = height
+	}
+	s = s.merge(resolved)
+	if len(rg.blocks) > 0 {
+		if _, ok := styleDimension(resolved.Values, "width"); !ok {
+			s.width = radioIndicatorSize + radioTextGap + labelWidth + s.padding.horizontal()
+		}
+		if _, ok := styleDimension(resolved.Values, "height"); !ok {
+			s.height = height + s.padding.vertical()
+		}
+	}
+	return s
+}
+
+// selectComponentStyle resolves the box, value and arrow of a select. It
+// follows the input contract: the stylesheet background fills the box, the
+// border values style the frame, and an explicit width or height wins over
+// the natural size, which always leaves room for the arrow zone and covers
+// the longest option or the placeholder.
+func selectComponentStyle(sel *SelectWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = defaultTheme.inputBackground
+	s.text = defaultTheme.buttonText
+	if !sel.enabled {
+		s.background = defaultTheme.inputDisabledBackground
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	s.borderColor = defaultTheme.inputBorder
+	s.borderWidth = inputBorderWidth
+	s.padding = edgePadding{left: inputPaddingX, right: inputPaddingX}
+	sel.display.setText(sel.displayText())
+	text := sel.display.rasterize()
+	s.width = max(inputNaturalWidth, float64(text.Width)+2*inputPaddingX+selectArrowWidth+selectArrowGap)
+	s.height = inputHeight
+	s = s.merge(resolved)
+	if padding := resolved.Values["padding"]; padding != "" {
+		if _, err := internalstyle.ParsePadding(padding); err == nil {
+			if _, ok := styleDimension(resolved.Values, "width"); !ok {
+				s.width = max(inputNaturalWidth, float64(text.Width)+s.padding.horizontal()+selectArrowWidth+selectArrowGap)
+			}
+			if _, ok := styleDimension(resolved.Values, "height"); !ok {
+				s.height = max(inputHeight, float64(text.Height)+s.padding.vertical())
+			}
+		}
+	}
+	return s
+}
+
+// selectPopupComponentStyle resolves the popup box of a select. Like the
+// menu popup it is a white rounded frame with a thin border; the rows draw
+// their own highlight fill and text on top.
+// sliderComponentStyle resolves the track and thumb of a slider. The
+// stylesheet background fills the thumb and the border values style the
+// thumb ring, matching the Checkbox contract; the track and value fill stay
+// on the theme palette. Width, height and padding size the control, and an
+// explicit width or height wins over the natural 200x20.
+func sliderComponentStyle(s *SliderWidget, resolved internalstyle.Resolved) componentStyle {
+	st := defaultComponentStyle()
+	st.background = defaultTheme.checkboxBackground
+	if !s.enabled {
+		st.background = defaultTheme.checkboxBackgroundDisabled
+	}
+	st.text = defaultTheme.buttonText
+	st.borderColor = defaultTheme.checkboxBorder
+	st.borderWidth = sliderThumbBorderWidth
+	st.width = sliderNaturalWidth
+	st.height = sliderNaturalHeight
+	st = st.merge(resolved)
+	if _, ok := styleDimension(resolved.Values, "width"); !ok {
+		st.width = sliderNaturalWidth + st.padding.horizontal()
+	}
+	if _, ok := styleDimension(resolved.Values, "height"); !ok {
+		st.height = sliderNaturalHeight + st.padding.vertical()
+	}
+	return st
+}
+
+// progressComponentStyle resolves a progress bar. The stylesheet background
+// fills the value bar; width, height and padding size the bar like the other
+// controls, and an explicit width or height wins over the natural 200x8.
+func progressComponentStyle(p *ProgressBarWidget, resolved internalstyle.Resolved) componentStyle {
+	st := defaultComponentStyle()
+	st.background = defaultTheme.sliderFill
+	st.width = progressNaturalWidth
+	st.height = progressNaturalHeight
+	st = st.merge(resolved)
+	if _, ok := styleDimension(resolved.Values, "width"); !ok {
+		st.width = progressNaturalWidth + st.padding.horizontal()
+	}
+	if _, ok := styleDimension(resolved.Values, "height"); !ok {
+		st.height = progressNaturalHeight + st.padding.vertical()
+	}
+	return st
+}
+
+func selectPopupComponentStyle(popup *selectPopupWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = color(1, 1, 1)
+	s.text = defaultTheme.buttonText
+	s.borderColor = defaultTheme.inputBorder
+	s.borderWidth = selectPopupBorderWidth
+	s.borderRadius = selectPopupBorderRadius
+	s.padding = uniformPadding(selectPopupPadding)
+	return s.merge(resolved)
+}
+
+// selectItemHeight returns the height of one popup row: the larger of the
+// minimum and the rasterized option text with its vertical padding.
+func selectItemHeight(bitmap *text.Bitmap) float64 {
+	return max(selectItemMinHeight, float64(bitmap.Height)+2*selectItemPaddingY)
+}
+
 // checkboxComponentStyle resolves the box and label of a checkbox. The
 // stylesheet background fills the box — the theme's accent by default when
 // the checkbox is checked — and border values style the box ring; width,
@@ -283,6 +425,19 @@ func (image *ImageWidget) measureStyled(constraints Constraints, resolved intern
 
 func (image *ImageWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
 	image.drawWithStyle(ctx, imageComponentStyle(image, resolved))
+}
+
+// tabsComponentStyle resolves the tab widget chrome. The stylesheet
+// background fills the whole widget bounds, color styles the title texts and
+// padding insets the strip and page together; the size stays content-driven
+// like the box layouts.
+func tabsComponentStyle(tabs *TabsWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.text = defaultTheme.buttonText
+	if !tabs.enabled {
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	return s.merge(resolved)
 }
 
 // containerComponentStyle resolves the gap and padding of the box
@@ -403,6 +558,42 @@ func (checkbox *CheckboxWidget) measureStyled(constraints Constraints, resolved 
 
 func (checkbox *CheckboxWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
 	checkbox.drawWithStyle(ctx, checkboxComponentStyle(checkbox, resolved))
+}
+
+func (rg *RadioGroupWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	s := radioGroupComponentStyle(rg, resolved)
+	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+}
+
+func (rg *RadioGroupWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	rg.drawWithStyle(ctx, radioGroupComponentStyle(rg, resolved))
+}
+
+func (sel *SelectWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	s := selectComponentStyle(sel, resolved)
+	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+}
+
+func (sel *SelectWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	sel.drawWithStyle(ctx, selectComponentStyle(sel, resolved))
+}
+
+func (s *SliderWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	st := sliderComponentStyle(s, resolved)
+	return clampSize(Size{Width: st.width, Height: st.height}, constraints)
+}
+
+func (s *SliderWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	s.drawWithStyle(ctx, sliderComponentStyle(s, resolved))
+}
+
+func (p *ProgressBarWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	st := progressComponentStyle(p, resolved)
+	return clampSize(Size{Width: st.width, Height: st.height}, constraints)
+}
+
+func (p *ProgressBarWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	p.drawWithStyle(ctx, progressComponentStyle(p, resolved))
 }
 
 func (input *InputWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
