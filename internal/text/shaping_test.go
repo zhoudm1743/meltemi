@@ -519,6 +519,14 @@ func TestFontFallbackDiscoveryAndLifecycle(t *testing.T) {
 		if ShapingEngine() != "go-text" {
 			t.Skip("system fontscan discovery is the pure-Go engine's path")
 		}
+		if systemFontPath != nil {
+			// The premise below is a real lookupSystemFont seam that answers
+			// an empty ref; where the platform installs systemFontPath
+			// (Windows) the curated lookup resolves CJK before fontscan, so
+			// the index is never consulted. Windows covers this path in
+			// TestWindowsGoTextFontScanFallback with systemFontPath nil-ed.
+			t.Skip("platform system-font lookup resolves before fontscan")
+		}
 		// End-to-end proof of the default Linux discovery path: with the real
 		// (empty) lookupSystemFont seam, CJK runes resolve through the pure-Go
 		// fontscan index and the fallback ink actually rasterizes.

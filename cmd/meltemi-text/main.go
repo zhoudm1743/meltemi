@@ -8,9 +8,9 @@
 // public ui API (cluster-safe selection and deletion, undo/redo, password
 // masking underneath the real binding), asserts every intermediate state and
 // closes the window; a watchdog judges hangs by whether Run has returned.
-// It requires MELTEMI_GLFW_DESKTOP_TESTS=1 and an X11 DISPLAY, like the other
-// demos' desktop smokes. Real IME/visual verification stays a separate
-// manual step — the smoke never claims glyph-level proof.
+// It requires MELTEMI_GLFW_DESKTOP_TESTS=1 and, on Linux, an X11 DISPLAY,
+// like the other demos' desktop smokes. Real IME/visual verification stays a
+// separate manual step — the smoke never claims glyph-level proof.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -391,11 +392,13 @@ func statusLine(action, text string) string {
 }
 
 // checkDesktop gates the real smoke on the same opt-in the other demos use.
+// The X11 DISPLAY requirement is Linux-only: the Windows desktop needs no
+// display variable.
 func checkDesktop() error {
 	if os.Getenv("MELTEMI_GLFW_DESKTOP_TESTS") != "1" && os.Getenv("WIND_GLFW_DESKTOP_TESTS") != "1" {
 		return errors.New("--smoke requires MELTEMI_GLFW_DESKTOP_TESTS=1 and opens a real window")
 	}
-	if os.Getenv("DISPLAY") == "" {
+	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" {
 		return errors.New("--smoke requires an X11 DISPLAY")
 	}
 	return nil

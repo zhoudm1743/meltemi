@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/draw"
+	"runtime"
 
 	glfw3 "github.com/go-gl/glfw/v3.3/glfw"
 
@@ -198,17 +199,20 @@ func (w *Window) Maximize() {
 }
 
 // Restore returns an iconified or maximized window to its normal state.
-// Iconified windows are restored through the EWMH _NET_ACTIVE_WINDOW
-// request (which GLFW's Focus sends on X11) rather than glfwRestoreWindow's
+// On X11, iconified windows are restored through the EWMH _NET_ACTIVE_WINDOW
+// request (which GLFW's Focus sends there) rather than glfwRestoreWindow's
 // raw XMapWindow: window managers like KWin deliberately ignore map requests
 // for iconified top-level windows, and GLFW's internal wait for the map to
-// take effect can spin without bound when that happens. A maximized window
-// keeps the regular path, which asks the WM to drop the maximized state.
+// take effect can spin without bound when that happens. Windows has no such
+// problem — and Focus there is only BringWindowToTop/SetForegroundWindow,
+// which never de-iconifies — so it keeps glfwRestoreWindow's SW_RESTORE.
+// A maximized window keeps the regular path, which asks the WM to drop the
+// maximized state.
 func (w *Window) Restore() {
 	if w.destroyed {
 		return
 	}
-	if w.win.GetAttrib(glfw3.Iconified) == glfw3.True {
+	if runtime.GOOS != "windows" && w.win.GetAttrib(glfw3.Iconified) == glfw3.True {
 		w.win.Focus()
 		return
 	}
