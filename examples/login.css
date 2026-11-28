@@ -11,9 +11,10 @@
  *     always beats the stylesheet. The competing values stay in the file
  *     so the priority is visible in the source.
  *   - State selectors (#login:hover, #login:focus, #login:disabled) win
- *     over the plain #login rule while their state is active, so each
- *     state rule repeats the full box instead of relying on cascade
- *     merging.
+ *     over the plain #login rule for the properties they declare; every
+ *     property a state rule leaves unmentioned (width, height, padding,
+ *     border-radius, font) keeps cascading from the base rules instead of
+ *     being reset, so each state rule repeats only what actually changes.
  */
 
 #form {
@@ -51,39 +52,19 @@
 }
 
 #login:hover {
-    width: 320px;
-    height: 44px;
-    padding: 10px 12px;
     background: #1d4ed8;
-    color: #ffffff;
     border: 1px solid #1e3fae;
-    border-radius: 8px;
-    font-family: SourceHan;
-    font-size: 16px;
 }
 
 #login:focus {
-    width: 320px;
-    height: 44px;
-    padding: 10px 12px;
     background: #1e40af;
-    color: #ffffff;
     border: 2px solid #93c5fd;
-    border-radius: 8px;
-    font-family: SourceHan;
-    font-size: 16px;
 }
 
 #login:disabled {
-    width: 320px;
-    height: 44px;
-    padding: 10px 12px;
     background: #9ca3af;
     color: #e5e7eb;
     border: 1px solid #6b7280;
-    border-radius: 8px;
-    font-family: SourceHan;
-    font-size: 16px;
 }
 
 #status {

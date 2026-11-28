@@ -309,14 +309,14 @@ func TestCheckboxCheckedStyle(t *testing.T) {
 	}
 
 	checkedOps := draw(true)
-	// State priority: only the highest matching level contributes, so the
-	// checked rule's background replaces the base rule's color and the label
-	// falls back to the theme text color — the same semantics Button has.
+	// State priority: the checked rule overrides background only, and the
+	// base rule's color still cascades into the checked state — the label
+	// keeps #102030 instead of falling back to the theme text color.
 	wantChecked := []stylePaintOp{
 		{kind: "rect", rect: box, color: checkedFill},
 		{kind: "rect", rect: mark, color: defaultTheme.checkboxCheckMark},
 		{kind: "border", rect: box, color: defaultTheme.checkboxBorder, width: checkboxBorderWidth},
-		{kind: "text", at: textAt, text: "Accept", color: defaultTheme.buttonText, face: face},
+		{kind: "text", at: textAt, text: "Accept", color: textColor, face: face},
 	}
 	if !equalPaintOps(checkedOps, wantChecked) {
 		t.Errorf("checked ops = %+v, want %+v", checkedOps, wantChecked)

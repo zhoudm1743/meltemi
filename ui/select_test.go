@@ -509,16 +509,17 @@ func TestSelectStyleAndDrawing(t *testing.T) {
 		t.Errorf("styled measure = %v, want (130, 42)", got)
 	}
 
-	// The hover state rule resolves at the state level and replaces the base
-	// declarations, so the box fill follows it while the size falls back to
-	// the natural one — the same priority semantics every component has.
+	// The hover state rule resolves at the state level and overrides the
+	// background only; the base rule's width/height still cascade, so the
+	// hovered select keeps the styled size — the same per-property cascade
+	// every component has.
 	hovered := Select(nil, "Red")
 	setTreeFace(hovered, face)
 	hovered.hover = true
 	hoverResolved := sheet.Resolve(hovered.styleMeta(), unresolvedStyle())
 	hovered.setResolved(hoverResolved)
-	if got, want := hovered.measure(Constraints{}), (Size{Width: inputNaturalWidth, Height: inputHeight}); got != want {
-		t.Errorf("hover measure = %v, want the natural size %v", got, want)
+	if got, want := hovered.measure(Constraints{}), (Size{Width: 130, Height: 42}); got != want {
+		t.Errorf("hover measure = %v, want the styled size %v", got, want)
 	}
 	hovered.arrange(rect(0, 0, 130, 42))
 	hoveredPainter := &stylePainter{}

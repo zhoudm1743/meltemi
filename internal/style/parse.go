@@ -472,8 +472,21 @@ func validateValue(name, value string) (string, error) {
 	case "color", "background", "background-color", "border-color":
 		_, err := ParseColor(value)
 		return value, err
-	case "font-size", "border-width", "border-radius", "width", "height", "gap":
+	case "font-size", "border-width", "border-radius", "width", "height", "gap",
+		"min-width", "min-height", "max-width", "max-height":
 		_, err := ParseDimension(value)
+		return value, err
+	case "line-height":
+		if strings.EqualFold(strings.TrimSpace(value), "normal") {
+			return "normal", nil
+		}
+		_, err := ParseDimension(value)
+		return value, err
+	case "text-align":
+		_, err := ParseTextAlignment(value)
+		return value, err
+	case "text-decoration":
+		_, err := ParseTextDecoration(value)
 		return value, err
 	case "opacity":
 		_, err := ParseOpacity(value)

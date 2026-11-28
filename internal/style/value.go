@@ -2,6 +2,7 @@ package style
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -11,12 +12,17 @@ type Color struct {
 	R, G, B, A uint8
 }
 
-// ParseColor parses a hex color (#RGB, #RRGGBB, #RRGGBBAA) or one of the
-// named colors white, black, transparent, red, green, blue and gray.
+// ParseColor parses a hex color (#RGB, #RRGGBB, #RRGGBBAA), an rgb() or
+// rgba() function, or one of the CSS Level 1 named colors (white, black,
+// red, lime, blue, yellow, aqua, fuchsia, gray, silver, maroon, olive,
+// navy, purple, teal, green) plus transparent.
 func ParseColor(s string) (Color, error) {
 	s = strings.TrimSpace(s)
 	if strings.HasPrefix(s, "#") {
 		return parseHexColor(s[1:])
+	}
+	if lower := strings.ToLower(s); strings.HasPrefix(lower, "rgb(") || strings.HasPrefix(lower, "rgba(") {
+		return parseRGBFunction(lower)
 	}
 	switch strings.ToLower(s) {
 	case "white":
@@ -29,12 +35,129 @@ func ParseColor(s string) (Color, error) {
 		return Color{0xff, 0, 0, 0xff}, nil
 	case "green":
 		return Color{0, 0x80, 0, 0xff}, nil
+	case "lime":
+		return Color{0, 0xff, 0, 0xff}, nil
 	case "blue":
 		return Color{0, 0, 0xff, 0xff}, nil
+	case "yellow":
+		return Color{0xff, 0xff, 0, 0xff}, nil
+	case "aqua":
+		return Color{0, 0xff, 0xff, 0xff}, nil
+	case "fuchsia":
+		return Color{0xff, 0, 0xff, 0xff}, nil
 	case "gray":
 		return Color{0x80, 0x80, 0x80, 0xff}, nil
+	case "silver":
+		return Color{0xc0, 0xc0, 0xc0, 0xff}, nil
+	case "maroon":
+		return Color{0x80, 0, 0, 0xff}, nil
+	case "olive":
+		return Color{0x80, 0x80, 0, 0xff}, nil
+	case "navy":
+		return Color{0, 0, 0x80, 0xff}, nil
+	case "purple":
+		return Color{0x80, 0, 0x80, 0xff}, nil
+	case "teal":
+		return Color{0, 0x80, 0x80, 0xff}, nil
 	}
-	return Color{}, fmt.Errorf("unsupported color %q: use #RGB, #RRGGBB, #RRGGBBAA or a named color (white, black, transparent, red, green, blue, gray)", s)
+	return Color{}, fmt.Errorf("unsupported color %q: use #RGB, #RRGGBB, #RRGGBBAA, rgb()/rgba() or a CSS named color (white, black, transparent, red, green, lime, blue, yellow, aqua, fuchsia, gray, silver, maroon, olive, navy, purple, teal)", s)
+}
+
+// parseRGBFunction parses "rgb(R, G, B)" and "rgba(R, G, B, A)" with comma
+// separated channels. Channels are integers 0-255 or percentages; the alpha
+// channel is a number in [0, 1] or a percentage. The space separated CSS
+// Color 4 syntax is not supported.
+func parseRGBFunction(s string) (Color, error) {
+	invalid := fmt.Errorf("invalid color %q: use rgb(R, G, B) or rgba(R, G, B, A)", s)
+	open := strings.IndexByte(s, '(')
+	if open < 0 || !strings.HasSuffix(s, ")") {
+		return Color{}, invalid
+	}
+	name := s[:open]
+	body := s[open+1 : len(s)-1]
+	parts := strings.Split(body, ",")
+	want := 3
+	if name == "rgba" {
+		want = 4
+	}
+	if len(parts) != want {
+		return Color{}, invalid
+	}
+	var color Color
+	for i, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return Color{}, invalid
+		}
+		if i == 3 {
+			alpha, err := parseAlphaChannel(part)
+			if err != nil {
+				return Color{}, invalid
+			}
+			color.A = alpha
+			continue
+		}
+		value, err := parseRGBChannel(part)
+		if err != nil {
+			return Color{}, invalid
+		}
+		switch i {
+		case 0:
+			color.R = value
+		case 1:
+			color.G = value
+		case 2:
+			color.B = value
+		}
+	}
+	if name == "rgb" {
+		color.A = 0xff
+	}
+	return color, nil
+}
+
+// parseRGBChannel parses one rgb() channel: an integer 0-255 or a
+// percentage (rounded to the nearest 8-bit value).
+func parseRGBChannel(s string) (uint8, error) {
+	if strings.HasSuffix(s, "%") {
+		fraction, err := parsePercent(s)
+		if err != nil {
+			return 0, err
+		}
+		return uint8(math.Round(fraction * 0xff)), nil
+	}
+	value, err := strconv.ParseUint(s, 10, 16)
+	if err != nil || value > 0xff {
+		return 0, fmt.Errorf("channel %q out of range", s)
+	}
+	return uint8(value), nil
+}
+
+// parseAlphaChannel parses an rgba() alpha: a number in [0, 1] or a
+// percentage, converted to the 0-255 range.
+func parseAlphaChannel(s string) (uint8, error) {
+	if strings.HasSuffix(s, "%") {
+		fraction, err := parsePercent(s)
+		if err != nil {
+			return 0, err
+		}
+		return uint8(math.Round(fraction * 0xff)), nil
+	}
+	value, ok := parseCSSNumber(s)
+	if !ok || value < 0 || value > 1 {
+		return 0, fmt.Errorf("alpha %q out of range", s)
+	}
+	return uint8(math.Round(value * 0xff)), nil
+}
+
+// parsePercent parses "N%" into its fractional value. Only the plain
+// unsigned decimal grammar of parseNumber is accepted.
+func parsePercent(s string) (float64, error) {
+	value, ok := parseNumber(strings.TrimSuffix(s, "%"))
+	if !ok || value > 100 {
+		return 0, fmt.Errorf("percentage %q out of range", s)
+	}
+	return value / 100, nil
 }
 
 func parseHexColor(hex string) (Color, error) {
@@ -243,6 +366,51 @@ func ParseBorder(s string) (Border, error) {
 		return Border{}, fmt.Errorf("invalid border color: %v", err)
 	}
 	return Border{Width: width, Color: color}, nil
+}
+
+// TextAlignment is a horizontal text alignment inside the content rect.
+type TextAlignment uint8
+
+const (
+	AlignLeft TextAlignment = iota
+	AlignCenter
+	AlignRight
+)
+
+// ParseTextAlignment parses left, center or right (case-insensitive).
+func ParseTextAlignment(s string) (TextAlignment, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "left":
+		return AlignLeft, nil
+	case "center":
+		return AlignCenter, nil
+	case "right":
+		return AlignRight, nil
+	}
+	return AlignLeft, fmt.Errorf("unsupported text alignment %q: use left, center or right", s)
+}
+
+// TextDecoration is a line drawn with the text.
+type TextDecoration uint8
+
+const (
+	DecorationNone TextDecoration = iota
+	DecorationUnderline
+	DecorationLineThrough
+)
+
+// ParseTextDecoration parses none, underline or line-through
+// (case-insensitive).
+func ParseTextDecoration(s string) (TextDecoration, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "none":
+		return DecorationNone, nil
+	case "underline":
+		return DecorationUnderline, nil
+	case "line-through":
+		return DecorationLineThrough, nil
+	}
+	return DecorationNone, fmt.Errorf("unsupported text decoration %q: use none, underline or line-through", s)
 }
 
 // ParsePadding parses one to four whitespace-separated dimensions. The

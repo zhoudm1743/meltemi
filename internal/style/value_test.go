@@ -2,6 +2,7 @@ package style
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -17,14 +18,33 @@ func TestParseColor(t *testing.T) {
 		{"#AaBbCc", Color{0xaa, 0xbb, 0xcc, 0xff}, true},
 		{"#aabbccdd", Color{0xaa, 0xbb, 0xcc, 0xdd}, true},
 		{"#01020304", Color{1, 2, 3, 4}, true},
+		{"rgb(255, 0, 0)", Color{0xff, 0, 0, 0xff}, true},
+		{"rgb(0, 128, 255)", Color{0, 0x80, 0xff, 0xff}, true},
+		{"rgb(100%, 0%, 50%)", Color{0xff, 0, 0x80, 0xff}, true},
+		{"rgb( 1 , 2 , 3 )", Color{1, 2, 3, 0xff}, true},
+		{"rgba(1, 2, 3, 1)", Color{1, 2, 3, 0xff}, true},
+		{"rgba(1, 2, 3, 0)", Color{1, 2, 3, 0}, true},
+		{"rgba(1, 2, 3, 0.5)", Color{1, 2, 3, 0x80}, true},
+		{"RGBA(1, 2, 3, 50%)", Color{1, 2, 3, 0x80}, true},
+		{"rgba(1, 2, 3, 50%)", Color{1, 2, 3, 0x80}, true},
 		{"white", Color{0xff, 0xff, 0xff, 0xff}, true},
 		{"black", Color{0, 0, 0, 0xff}, true},
 		{"transparent", Color{0, 0, 0, 0}, true},
 		{"red", Color{0xff, 0, 0, 0xff}, true},
 		{"green", Color{0, 0x80, 0, 0xff}, true},
+		{"lime", Color{0, 0xff, 0, 0xff}, true},
 		{"blue", Color{0, 0, 0xff, 0xff}, true},
+		{"yellow", Color{0xff, 0xff, 0, 0xff}, true},
+		{"aqua", Color{0, 0xff, 0xff, 0xff}, true},
+		{"fuchsia", Color{0xff, 0, 0xff, 0xff}, true},
 		{"gray", Color{0x80, 0x80, 0x80, 0xff}, true},
 		{"Gray", Color{0x80, 0x80, 0x80, 0xff}, true},
+		{"silver", Color{0xc0, 0xc0, 0xc0, 0xff}, true},
+		{"maroon", Color{0x80, 0, 0, 0xff}, true},
+		{"olive", Color{0x80, 0x80, 0, 0xff}, true},
+		{"navy", Color{0, 0, 0x80, 0xff}, true},
+		{"purple", Color{0x80, 0, 0x80, 0xff}, true},
+		{"teal", Color{0, 0x80, 0x80, 0xff}, true},
 		{"", Color{}, false},
 		{"#", Color{}, false},
 		{"#ab", Color{}, false},
@@ -34,6 +54,19 @@ func TestParseColor(t *testing.T) {
 		{"grey", Color{}, false},
 		{"orange", Color{}, false},
 		{"red blue", Color{}, false},
+		{"rgb()", Color{}, false},
+		{"rgb(1, 2)", Color{}, false},
+		{"rgb(1, 2, 3, 4)", Color{}, false},
+		{"rgba(1, 2, 3)", Color{}, false},
+		{"rgb(256, 0, 0)", Color{}, false},
+		{"rgb(-1, 0, 0)", Color{}, false},
+		{"rgb(1.5, 0, 0)", Color{}, false},
+		{"rgb(101%, 0, 0)", Color{}, false},
+		{"rgba(1, 2, 3, 1.5)", Color{}, false},
+		{"rgba(1, 2, 3, -0.5)", Color{}, false},
+		{"rgba(1, 2, 3, 101%)", Color{}, false},
+		{"rgb(1, 2, 3", Color{}, false},
+		{"rgb 1, 2, 3)", Color{}, false},
 	}
 	for _, tc := range cases {
 		got, err := ParseColor(tc.in)
@@ -125,6 +158,97 @@ func TestParseBorder(t *testing.T) {
 	for _, in := range bad {
 		if got, err := ParseBorder(in); err == nil {
 			t.Errorf("ParseBorder(%q) = %+v, want error", in, got)
+		}
+	}
+}
+
+func TestParseTextAlignment(t *testing.T) {
+	cases := []struct {
+		in   string
+		want TextAlignment
+		ok   bool
+	}{
+		{"left", AlignLeft, true},
+		{"center", AlignCenter, true},
+		{"right", AlignRight, true},
+		{"Center", AlignCenter, true},
+		{" RIGHT ", AlignRight, true},
+		{"justify", AlignLeft, false},
+		{"", AlignLeft, false},
+		{"middle", AlignLeft, false},
+	}
+	for _, tc := range cases {
+		got, err := ParseTextAlignment(tc.in)
+		switch {
+		case tc.ok && err != nil:
+			t.Errorf("ParseTextAlignment(%q) returned error: %v", tc.in, err)
+		case !tc.ok && err == nil:
+			t.Errorf("ParseTextAlignment(%q) = %v, want error", tc.in, got)
+		case tc.ok && got != tc.want:
+			t.Errorf("ParseTextAlignment(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestParseTextDecoration(t *testing.T) {
+	cases := []struct {
+		in   string
+		want TextDecoration
+		ok   bool
+	}{
+		{"none", DecorationNone, true},
+		{"underline", DecorationUnderline, true},
+		{"line-through", DecorationLineThrough, true},
+		{"Underline", DecorationUnderline, true},
+		{"overline", DecorationNone, false},
+		{"", DecorationNone, false},
+	}
+	for _, tc := range cases {
+		got, err := ParseTextDecoration(tc.in)
+		switch {
+		case tc.ok && err != nil:
+			t.Errorf("ParseTextDecoration(%q) returned error: %v", tc.in, err)
+		case !tc.ok && err == nil:
+			t.Errorf("ParseTextDecoration(%q) = %v, want error", tc.in, got)
+		case tc.ok && got != tc.want:
+			t.Errorf("ParseTextDecoration(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestParseLineHeightDeclaration(t *testing.T) {
+	for _, tc := range []struct {
+		decl  string
+		value string
+	}{
+		{"line-height: 24px", "24px"},
+		{"line-height: normal", "normal"},
+		{"line-height: 1.5px", "1.5px"},
+	} {
+		sheet := mustParse(t, "TextArea { "+tc.decl+" }")
+		props := sheet.Rules[0].Properties
+		if len(props) != 1 || props[0].Value != tc.value {
+			t.Errorf("declaration %q stored as %#v, want value %q", tc.decl, props, tc.value)
+		}
+	}
+	for _, decl := range []string{
+		"line-height: 1.5",
+		"line-height: 150%",
+		"line-height: auto",
+		"line-height: -2px",
+	} {
+		if _, err := Parse(strings.NewReader("TextArea { " + decl + " }")); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", decl)
+		}
+	}
+	for _, decl := range []string{
+		"text-align: middle",
+		"text-decoration: blink",
+		"min-width: -4px",
+		"max-height: 50%",
+	} {
+		if _, err := Parse(strings.NewReader("Label { " + decl + " }")); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", decl)
 		}
 	}
 }

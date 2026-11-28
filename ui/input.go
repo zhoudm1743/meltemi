@@ -183,7 +183,7 @@ func (i *InputWidget) SetEnabled(enabled bool) {
 
 func (i *InputWidget) measure(constraints Constraints) Size {
 	style := inputComponentStyle(i, i.resolved)
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func (i *InputWidget) arrange(bounds render.Rect) {

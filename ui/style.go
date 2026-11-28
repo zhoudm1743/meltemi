@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"strings"
+
+	"github.com/zhoudm1743/meltemi/internal/driver"
 	"github.com/zhoudm1743/meltemi/internal/render"
 	internalstyle "github.com/zhoudm1743/meltemi/internal/style"
 	"github.com/zhoudm1743/meltemi/internal/text"
@@ -31,10 +34,78 @@ type componentStyle struct {
 	fontFamily        string
 	fontSize          float64
 	opacity           float64
+	minWidth          float64
+	minHeight         float64
+	maxWidth          float64
+	maxHeight         float64
+	lineHeight        float64
+	textAlign         string
+	textDecoration    string
 	borderStyled      bool
 	borderColorStyled bool
 	borderWidthStyled bool
 	backgroundStyled  bool
+	hasMinWidth       bool
+	hasMinHeight      bool
+	hasMaxWidth       bool
+	hasMaxHeight      bool
+}
+
+// clampedSize applies the CSS min/max width/height declarations to the
+// natural size: max clamps first, then min, so a min larger than max wins
+// the same way it does in CSS.
+func (s componentStyle) clampedSize() Size {
+	size := Size{Width: s.width, Height: s.height}
+	if s.hasMaxWidth && size.Width > s.maxWidth {
+		size.Width = s.maxWidth
+	}
+	if s.hasMinWidth && size.Width < s.minWidth {
+		size.Width = s.minWidth
+	}
+	if s.hasMaxHeight && size.Height > s.maxHeight {
+		size.Height = s.maxHeight
+	}
+	if s.hasMinHeight && size.Height < s.minHeight {
+		size.Height = s.minHeight
+	}
+	return size
+}
+
+// textX positions a text run of the given width inside the content rect
+// according to the horizontal alignment: left at the content edge, center
+// with equal overflow on both sides, right flush with the content edge.
+// An empty alignment means left.
+func textX(content render.Rect, width float64, align string) float64 {
+	switch align {
+	case "center":
+		return content.X + (content.Width-width)/2
+	case "right":
+		return content.X + content.Width - width
+	default:
+		return content.X
+	}
+}
+
+// drawTextDecoration paints the underline or line-through bar for one text
+// run. The thickness scales with the font size so the line stays visible on
+// larger text; the bar spans the rasterized width at the run's position.
+func drawTextDecoration(ctx *drawContext, at driver.Point, bitmap text.Bitmap, style componentStyle) {
+	var y float64
+	switch style.textDecoration {
+	case "underline":
+		y = at.Y + float64(bitmap.Height)
+	case "line-through":
+		y = at.Y + float64(bitmap.Height)/2
+	default:
+		return
+	}
+	thickness := max(1, style.fontSize/14)
+	ctx.DrawRect(render.Rect{
+		X:      at.X,
+		Y:      y - thickness,
+		Width:  float64(bitmap.Width),
+		Height: thickness,
+	}, style.text)
 }
 
 func defaultComponentStyle() componentStyle {
@@ -89,6 +160,29 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	}
 	if size, ok := styleDimension(values, "font-size"); ok {
 		s.fontSize = size
+	}
+	if width, ok := styleDimension(values, "min-width"); ok {
+		s.minWidth, s.hasMinWidth = width, true
+	}
+	if height, ok := styleDimension(values, "min-height"); ok {
+		s.minHeight, s.hasMinHeight = height, true
+	}
+	if width, ok := styleDimension(values, "max-width"); ok {
+		s.maxWidth, s.hasMaxWidth = width, true
+	}
+	if height, ok := styleDimension(values, "max-height"); ok {
+		s.maxHeight, s.hasMaxHeight = height, true
+	}
+	if raw := values["line-height"]; raw != "" && raw != "normal" {
+		if height, err := internalstyle.ParseDimension(raw); err == nil {
+			s.lineHeight = height.Value
+		}
+	}
+	if align := values["text-align"]; align != "" {
+		s.textAlign = strings.ToLower(align)
+	}
+	if decoration := values["text-decoration"]; decoration != "" {
+		s.textDecoration = strings.ToLower(decoration)
 	}
 	return s
 }
@@ -165,6 +259,7 @@ func buttonComponentStyle(button *ButtonWidget, resolved internalstyle.Resolved)
 	s.text = button.foreground(defaultTheme)
 	s.borderColor = defaultTheme.focusBorder
 	s.padding = edgePadding{left: buttonPaddingX, right: buttonPaddingX}
+	s.textAlign = "center"
 	s = s.merge(resolved)
 	if _, ok := styleDimension(resolved.Values, "width"); !ok {
 		s.width = float64(bitmap.Width) + s.padding.horizontal()
@@ -420,7 +515,7 @@ func imageComponentStyle(image *ImageWidget, resolved internalstyle.Resolved) co
 
 func (image *ImageWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := imageComponentStyle(image, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (image *ImageWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -535,7 +630,7 @@ func unresolvedStyle() internalstyle.Resolved { return internalstyle.Resolved{} 
 
 func (label *LabelWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := labelComponentStyle(label, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (label *LabelWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -544,7 +639,7 @@ func (label *LabelWidget) drawStyled(ctx *drawContext, resolved internalstyle.Re
 
 func (button *ButtonWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := buttonComponentStyle(button, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (button *ButtonWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -553,7 +648,7 @@ func (button *ButtonWidget) drawStyled(ctx *drawContext, resolved internalstyle.
 
 func (checkbox *CheckboxWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := checkboxComponentStyle(checkbox, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (checkbox *CheckboxWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -562,7 +657,7 @@ func (checkbox *CheckboxWidget) drawStyled(ctx *drawContext, resolved internalst
 
 func (rg *RadioGroupWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := radioGroupComponentStyle(rg, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (rg *RadioGroupWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -571,7 +666,7 @@ func (rg *RadioGroupWidget) drawStyled(ctx *drawContext, resolved internalstyle.
 
 func (sel *SelectWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	s := selectComponentStyle(sel, resolved)
-	return clampSize(Size{Width: s.width, Height: s.height}, constraints)
+	return clampSize(s.clampedSize(), constraints)
 }
 
 func (sel *SelectWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -580,7 +675,7 @@ func (sel *SelectWidget) drawStyled(ctx *drawContext, resolved internalstyle.Res
 
 func (s *SliderWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	st := sliderComponentStyle(s, resolved)
-	return clampSize(Size{Width: st.width, Height: st.height}, constraints)
+	return clampSize(st.clampedSize(), constraints)
 }
 
 func (s *SliderWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
@@ -589,7 +684,7 @@ func (s *SliderWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resol
 
 func (p *ProgressBarWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
 	st := progressComponentStyle(p, resolved)
-	return clampSize(Size{Width: st.width, Height: st.height}, constraints)
+	return clampSize(st.clampedSize(), constraints)
 }
 
 func (p *ProgressBarWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {

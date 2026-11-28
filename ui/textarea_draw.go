@@ -5,6 +5,7 @@ import (
 
 	"github.com/zhoudm1743/meltemi/internal/driver"
 	"github.com/zhoudm1743/meltemi/internal/render"
+	internalstyle "github.com/zhoudm1743/meltemi/internal/style"
 	"github.com/zhoudm1743/meltemi/internal/text"
 )
 
@@ -20,31 +21,51 @@ type textAreaLineMetrics struct {
 }
 
 type textAreaMetrics struct {
-	source     string
-	lines      []textAreaLineMetrics
-	lineHeight float64
+	source       string
+	styledHeight float64
+	lines        []textAreaLineMetrics
+	lineHeight   float64
+}
+
+// styledLineHeight reads the resolved line-height declaration: 0 means the
+// face-derived natural height is used.
+func styledLineHeight(values map[string]string) float64 {
+	raw := values["line-height"]
+	if raw == "" || raw == "normal" {
+		return 0
+	}
+	height, err := internalstyle.ParseDimension(raw)
+	if err != nil {
+		return 0
+	}
+	return height.Value
 }
 
 // textMetrics shapes every line once through Face.Layout, deriving each
 // line's bitmap, caret offsets and editable boundaries from the same layout
 // so drawing, hit-testing and caret placement agree. The cache is keyed by
-// the buffer value, so an edit between frames recomputes instead of reading
-// stale geometry.
+// the buffer value and the styled line-height, so an edit or a stylesheet
+// change recomputes instead of reading stale geometry.
 func (t *TextAreaWidget) textMetrics() *textAreaMetrics {
 	value := t.buffer.Value()
-	if t.metrics != nil && t.metrics.source == value {
+	styledHeight := styledLineHeight(t.resolved.Values)
+	if t.metrics != nil && t.metrics.source == value && t.metrics.styledHeight == styledHeight {
 		return t.metrics
 	}
 	lines := t.buffer.Lines()
 	metrics := &textAreaMetrics{
-		source:     value,
-		lines:      make([]textAreaLineMetrics, len(lines)),
-		lineHeight: textAreaFallbackLineHeight,
+		source:       value,
+		styledHeight: styledHeight,
+		lines:        make([]textAreaLineMetrics, len(lines)),
+		lineHeight:   textAreaFallbackLineHeight,
 	}
 	if t.face != nil {
 		if reference, err := t.face.Rasterize(" "); err == nil && reference.Height > 0 {
 			metrics.lineHeight = float64(reference.Height)
 		}
+	}
+	if styledHeight > 0 {
+		metrics.lineHeight = styledHeight
 	}
 	for index, line := range lines {
 		runes := []rune(line)

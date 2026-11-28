@@ -137,7 +137,9 @@ func (l *LabelWidget) drawWithStyle(ctx *drawContext, style componentStyle) {
 		return
 	}
 	content := styleContentRect(l.bounds, style)
-	ctx.DrawText(l.text, driver.Point{X: content.X, Y: content.Y}, style.text, l.face)
+	at := driver.Point{X: textX(content, float64(bitmap.Width), style.textAlign), Y: content.Y}
+	ctx.DrawText(l.text, at, style.text, l.face)
+	drawTextDecoration(ctx, at, *bitmap, style)
 }
 
 // handleEvent: a label never interacts.

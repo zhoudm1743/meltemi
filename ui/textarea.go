@@ -202,7 +202,7 @@ func (t *TextAreaWidget) Backspace() {
 
 func (t *TextAreaWidget) measure(constraints Constraints) Size {
 	style := textAreaComponentStyle(t, t.resolved)
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func (t *TextAreaWidget) arrange(bounds render.Rect) {

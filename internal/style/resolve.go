@@ -15,9 +15,11 @@ type Resolved struct {
 	Values map[string]string
 }
 
-// Selector priority levels, lowest to highest. A rule only contributes its
-// properties when no matching rule sits at a higher level, and within one
-// level later rules override earlier ones.
+// Selector priority levels, lowest to highest. Rules at every matching level
+// cascade per property: a higher-level rule overrides only the properties it
+// declares, while properties it does not declare keep the value from the
+// highest lower level that set them. Within one level later rules override
+// earlier ones.
 const (
 	priorityType = iota + 1
 	priorityTypeState
@@ -29,17 +31,25 @@ const (
 
 // inheritedProperties lists the only properties a child picks up from its
 // parent's resolved style. Everything else (background, border, padding,
-// ...) is per-component and never inherited.
+// ...) is per-component and never inherited. text-align and line-height
+// join the font properties because they describe how text flows inside a
+// subtree rather than the box chrome of one component.
 var inheritedProperties = map[string]bool{
 	"font-family": true,
 	"font-size":   true,
 	"color":       true,
+	"text-align":  true,
+	"line-height": true,
 }
 
 // Resolve computes the style for a component described by meta. Matching
-// rules are ranked by selector priority (type < type+state < class <
-// class+state < id < id+state); only the highest matching level contributes
-// properties, and within that level later rules override earlier ones.
+// rules cascade per property: every level from type up to the best matching
+// one contributes, a higher-level rule overrides only the properties it
+// declares, and within one level later rules override earlier ones. The
+// shorthand declarations background and border clear the longhands they
+// replace at the moment they apply, so a lower-level longhand does not leak
+// through a higher-level shorthand; a higher-level longhand overrides just
+// that component of a lower-level shorthand and leaves the rest in place.
 // Values for properties no rule sets fall back to inherited, but only
 // font-family, font-size and color are inherited. Opacity is deliberately
 // excluded: the UI multiplies it while drawing the child subtree instead.
@@ -47,6 +57,13 @@ var inheritedProperties = map[string]bool{
 // ID and class selectors never match an empty name. The returned Values map
 // is always non-nil.
 func (s *Sheet) Resolve(meta Meta, inherited Resolved) Resolved {
+	values := make(map[string]string)
+	for k, v := range inherited.Values {
+		if inheritedProperties[k] {
+			values[k] = v
+		}
+	}
+
 	priorities := make([]int, len(s.Rules))
 	best := 0
 	for i := range s.Rules {
@@ -55,32 +72,32 @@ func (s *Sheet) Resolve(meta Meta, inherited Resolved) Resolved {
 			best = priorities[i]
 		}
 	}
-
-	values := make(map[string]string)
-	for k, v := range inherited.Values {
-		if inheritedProperties[k] {
-			values[k] = v
-		}
-	}
-	if best == 0 {
-		return Resolved{Values: values}
-	}
-	for i := range s.Rules {
-		if priorities[i] != best {
-			continue
-		}
-		for _, prop := range s.Rules[i].Properties {
-			switch prop.Name {
-			case "background":
-				delete(values, "background-color")
-			case "border":
-				delete(values, "border-color")
-				delete(values, "border-width")
+	for level := 1; level <= best; level++ {
+		for i := range s.Rules {
+			if priorities[i] != level {
+				continue
 			}
-			values[prop.Name] = prop.Value
+			applyDeclarations(values, s.Rules[i].Properties)
 		}
 	}
 	return Resolved{Values: values}
+}
+
+// applyDeclarations folds one rule's properties into values in declaration
+// order: a plain assignment overwrites the same property, while the
+// background and border shorthands additionally evict the longhands they
+// replace, matching the shorthand-reset rule of the subset.
+func applyDeclarations(values map[string]string, properties []Property) {
+	for _, prop := range properties {
+		switch prop.Name {
+		case "background":
+			delete(values, "background-color")
+		case "border":
+			delete(values, "border-color")
+			delete(values, "border-width")
+		}
+		values[prop.Name] = prop.Value
+	}
 }
 
 // matchPriority ranks a selector against meta: 0 means no match, otherwise

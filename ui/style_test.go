@@ -626,6 +626,167 @@ func TestComponentStyleTextAreaScrollAndHitTest(t *testing.T) {
 	}
 }
 
+func TestComponentStyleMinMaxSize(t *testing.T) {
+	face := testFace(t)
+	label := Label("Hi")
+	setTreeFace(label, face)
+	bitmap := *label.rasterize()
+
+	// min-width grows a small natural size; max-width shrinks a larger one;
+	// min wins when both apply to the same component.
+	cases := []struct {
+		name   string
+		values map[string]string
+		want   Size
+	}{
+		{name: "min-width grows", values: map[string]string{"min-width": "200px"}, want: size(200, float64(bitmap.Height))},
+		{name: "max-width shrinks", values: map[string]string{"max-width": "10px"}, want: size(10, float64(bitmap.Height))},
+		{name: "min beats max", values: map[string]string{"min-width": "120px", "max-width": "80px"}, want: size(120, float64(bitmap.Height))},
+		{name: "min-height grows", values: map[string]string{"min-height": "60px"}, want: size(float64(bitmap.Width), 60)},
+		{name: "max-height shrinks", values: map[string]string{"max-height": "4px"}, want: size(float64(bitmap.Width), 4)},
+		{name: "min within range is noop", values: map[string]string{"min-width": "1px", "max-width": "500px"}, want: size(float64(bitmap.Width), float64(bitmap.Height))},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := label.measureStyled(Constraints{}, resolved(tc.values)); got != tc.want {
+				t.Errorf("measureStyled = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	// Input: explicit height already wins; max-height clamps it back down.
+	input := Input(nil)
+	if got, want := input.measureStyled(Constraints{}, resolved(map[string]string{"height": "48px", "max-height": "40px"})), (Size{Width: 200, Height: 40}); got != want {
+		t.Errorf("Input height clamped by max-height = %+v, want %+v", got, want)
+	}
+	if got, want := input.measureStyled(Constraints{}, resolved(map[string]string{"min-height": "60px"})), (Size{Width: 200, Height: 60}); got != want {
+		t.Errorf("Input grown by min-height = %+v, want %+v", got, want)
+	}
+}
+
+func TestComponentStyleTextAlignAndDecoration(t *testing.T) {
+	face := testFace(t)
+
+	// Label: left default, center and right via stylesheet.
+	label := Label("Hi")
+	setTreeFace(label, face)
+	bitmap := *label.rasterize()
+	label.arrange(rect(0, 0, 200, 40))
+	for _, tc := range []struct {
+		align string
+		wantX float64
+	}{
+		{align: "", wantX: 0},
+		{align: "left", wantX: 0},
+		{align: "center", wantX: (200 - float64(bitmap.Width)) / 2},
+		{align: "right", wantX: 200 - float64(bitmap.Width)},
+	} {
+		values := map[string]string{}
+		if tc.align != "" {
+			values["text-align"] = tc.align
+		}
+		painter := &stylePainter{}
+		label.drawStyled(&drawContext{face: face, painter: painter}, resolved(values))
+		textOp := painter.ops[0]
+		if textOp.kind != "text" || textOp.at.X != tc.wantX {
+			t.Errorf("Label align %q text op = %+v, want X %v", tc.align, textOp, tc.wantX)
+		}
+	}
+
+	// Button: center is the default even without a declaration.
+	button := Button("Go")
+	setTreeFace(button, face)
+	buttonBitmap := *button.rasterize()
+	button.arrange(rect(0, 0, 200, 40))
+	findTextOp := func(ops []stylePaintOp) stylePaintOp {
+		t.Helper()
+		for _, op := range ops {
+			if op.kind == "text" {
+				return op
+			}
+		}
+		t.Fatalf("no text op in %+v", ops)
+		return stylePaintOp{}
+	}
+	painter := &stylePainter{}
+	button.drawStyled(&drawContext{face: face, painter: painter}, resolved(map[string]string{}))
+	if op := findTextOp(painter.ops); op.at.X != (200-float64(buttonBitmap.Width))/2 {
+		t.Errorf("Button default text = %+v, want centered at X %v", op, (200-float64(buttonBitmap.Width))/2)
+	}
+	painter = &stylePainter{}
+	button.drawStyled(&drawContext{face: face, painter: painter}, resolved(map[string]string{"text-align": "left"}))
+	if op := findTextOp(painter.ops); op.at.X != 16 {
+		t.Errorf("Button left-aligned text = %+v, want X 16 (buttonPaddingX)", op)
+	}
+
+	// Underline draws a text-colored bar at the text bottom; line-through
+	// draws it at mid height; none draws nothing extra.
+	for _, tc := range []struct {
+		decoration string
+		wantY      float64
+	}{
+		{decoration: "underline", wantY: float64(bitmap.Height)},
+		{decoration: "line-through", wantY: float64(bitmap.Height) / 2},
+	} {
+		painter := &stylePainter{}
+		label.drawStyled(&drawContext{face: face, painter: painter}, resolved(map[string]string{"text-decoration": tc.decoration}))
+		if len(painter.ops) != 2 {
+			t.Fatalf("Label %s ops = %d, want text and bar: %+v", tc.decoration, len(painter.ops), painter.ops)
+		}
+		bar := painter.ops[1]
+		thickness := max(1, defaultFontSize/14)
+		if bar.kind != "rect" || bar.rect.Y+bar.rect.Height != tc.wantY || bar.rect.Height != thickness || bar.rect.Width != float64(bitmap.Width) {
+			t.Errorf("Label %s bar = %+v, want bottom/mid at %v with thickness %v width %v",
+				tc.decoration, bar, tc.wantY, thickness, bitmap.Width)
+		}
+	}
+	painter = &stylePainter{}
+	label.drawStyled(&drawContext{face: face, painter: painter}, resolved(map[string]string{"text-decoration": "none"}))
+	if len(painter.ops) != 1 {
+		t.Errorf("Label decoration none ops = %+v, want text only", painter.ops)
+	}
+}
+
+func TestComponentStyleTextAreaLineHeight(t *testing.T) {
+	face := testFace(t)
+	area := TextArea(nil)
+	area.SetValue("first\nsecond")
+	setTreeFace(area, face)
+
+	natural := area.textMetrics().lineHeight
+	if natural <= 0 {
+		t.Fatalf("natural lineHeight = %v, want positive", natural)
+	}
+
+	styled := resolved(map[string]string{"line-height": "40px"})
+	area.measureStyled(Constraints{}, styled)
+	if got := area.textMetrics().lineHeight; got != 40 {
+		t.Errorf("styled lineHeight = %v, want 40", got)
+	}
+	// Caret and multi-line geometry follow the styled height: the second
+	// line's caret sits one styled line below the content top.
+	area.arrange(rect(0, 0, 200, 120))
+	area.focused = true
+	area.buffer.Move(6, false) // start of "second"
+	painter := &stylePainter{}
+	area.drawStyled(&drawContext{face: face, painter: painter}, styled)
+	foundCaret := false
+	for _, op := range painter.ops {
+		if op.kind == "rect" && op.rect.Y == 8+40 && op.rect.Height == 40 && op.rect.Width == 1 {
+			foundCaret = true
+		}
+	}
+	if !foundCaret {
+		t.Errorf("no caret rect at styled line offset: %+v", painter.ops)
+	}
+
+	// "normal" keeps the face-derived height.
+	area.measureStyled(Constraints{}, resolved(map[string]string{"line-height": "normal"}))
+	if got := area.textMetrics().lineHeight; got != natural {
+		t.Errorf("line-height normal = %v, want natural %v", got, natural)
+	}
+}
+
 func TestComponentStyleColumnExplicitLayout(t *testing.T) {
 	css := resolved(map[string]string{"gap": "12px", "padding": "1px 2px 3px 4px"})
 	got := containerComponentStyle(6, 8, false, false, css)

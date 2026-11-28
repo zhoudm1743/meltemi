@@ -25,7 +25,7 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - XDG Desktop Portal 文件打开、保存对话框
 - 单行和多行编辑、选择、撤销/重做、词级导航、剪贴板
 - Fcitx D-Bus 输入法预编辑和候选位置同步
-- CSS 类型、ID、class、状态选择器，以及颜色、边框、圆角、字体、尺寸和透明度
+- CSS 类型、ID、class、状态选择器，以及颜色、边框、圆角、字体、尺寸、透明度、行高、文本对齐和文本装饰
 - 纯 Go 复杂文本整形（go-text/typesetting）、双向文本、组合字符和系统字体回退
 - 物理像素文本光栅化与每窗口有界文本纹理缓存
 
@@ -81,6 +81,20 @@ go get github.com/zhoudm1743/meltemi/ui@latest
 ```go
 import "github.com/zhoudm1743/meltemi/ui"
 ```
+
+## 包文档
+
+各包目录下有面向贡献者的 README：
+
+- [`ui`](ui/README.md)：公共组件包，组件清单与使用约束
+- [`internal/app`](internal/app/README.md)：UI 线程事件循环
+- [`internal/desktop`](internal/desktop/README.md)：托盘与文件对话框平台服务
+- [`internal/driver`](internal/driver/README.md)：窗口与输入后端抽象（[fake](internal/driver/fake/README.md) / [glfw](internal/driver/glfw/README.md)）
+- [`internal/render`](internal/render/README.md)：渲染原语（[OpenGL 实现](internal/render/gl/README.md)）
+- [`internal/style`](internal/style/README.md)：CSS 子集样式系统
+- [`internal/text`](internal/text/README.md)：文本栈
+- [`internal/windowframe`](internal/windowframe/README.md)：无边框窗口标题栏
+- [`internal/xim`](internal/xim/README.md)：Fcitx 输入法桥
 
 ## 快速示例
 
@@ -169,7 +183,7 @@ if err := app.LoadStyles("app.css"); err != nil {
 }
 ```
 
-这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。
+这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。级联按属性合并：状态选择器（如 `#login:hover`）只覆盖它声明的属性，其余属性继续从低优先级规则取值。颜色支持 `#RGB`、`#RRGGBB`、`#RRGGBBAA`、`rgb()`/`rgba()` 和 CSS1 命名色；`text-align`（Label/Button）、`text-decoration`（Label/Button）、`line-height`（TextArea）和 `min/max-width/height` 可用。
 
 ## 菜单、托盘与文件对话框
 
@@ -234,6 +248,7 @@ _ = dialog // 可通过 dialog.Close() 主动取消
 | `go run ./cmd/meltemi-dialog` | 原生打开/保存文件对话框 |
 | `go run ./cmd/meltemi-frameless` | 无边框窗口与自绘标题栏 |
 | `go run ./cmd/meltemi-ime` | Fcitx 输入法和组合输入生命周期 |
+| `go run ./cmd/meltemi-game` | 文字 RPG 小游戏：gorm + SQLite 存档，登录/主窗口/属性窗口 |
 
 部分演示支持 `--font /path/to/font.otf` 指定主字体。未提供中文字体时，会通过纯 Go 的 fontscan 或平台字体候选查找系统回退字体。
 
@@ -259,6 +274,7 @@ go run ./cmd/meltemi-menu --smoke
 go run ./cmd/meltemi-widgets --smoke
 go run ./cmd/meltemi-tray --smoke
 go run ./cmd/meltemi-dialog --smoke
+go run ./cmd/meltemi-game --smoke
 
 MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-text --smoke
 MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-ime --smoke

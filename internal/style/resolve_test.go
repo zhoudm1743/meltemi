@@ -35,32 +35,31 @@ Button:hover { color: #222222; }
 			want: map[string]string{"color": "#111111", "font-size": "10px"},
 		},
 		{
-			name: "type+state beats type",
+			name: "type+state overrides type per property",
 			meta: Meta{Type: "Button", Hover: true},
-			// Only the highest matching level contributes properties,
-			// so the type rule's font-size does not apply; the
-			// inherited value stays.
-			want: map[string]string{"color": "#222222", "font-size": "9px"},
+			// The state rule only declares color; font-size still
+			// cascades from the plain type rule.
+			want: map[string]string{"color": "#222222", "font-size": "10px"},
 		},
 		{
 			name: "class beats type",
 			meta: Meta{Type: "Button", Class: "primary"},
-			want: map[string]string{"color": "#333333", "font-size": "9px"},
+			want: map[string]string{"color": "#333333", "font-size": "10px"},
 		},
 		{
-			name: "class+state beats class",
+			name: "class+state overrides class per property",
 			meta: Meta{Type: "Button", Class: "primary", Hover: true},
-			want: map[string]string{"color": "#444444", "font-size": "9px"},
+			want: map[string]string{"color": "#444444", "font-size": "10px"},
 		},
 		{
 			name: "id beats class",
 			meta: Meta{Type: "Button", Class: "primary", ID: "ok"},
-			want: map[string]string{"color": "#555555", "font-size": "9px"},
+			want: map[string]string{"color": "#555555", "font-size": "10px"},
 		},
 		{
-			name: "id+state beats id",
+			name: "id+state overrides id per property",
 			meta: Meta{Type: "Button", Class: "primary", ID: "ok", Hover: true},
-			want: map[string]string{"color": "#666666", "font-size": "9px"},
+			want: map[string]string{"color": "#666666", "font-size": "10px"},
 		},
 	}
 
@@ -139,6 +138,51 @@ Button:pressed { color: #555555; }
 		if v := got.Values["color"]; v != "#111111" {
 			t.Errorf("color = %q, want %q; hover must not match focus/disabled/checked/pressed rules", v, "#111111")
 		}
+	})
+}
+
+func TestStylePerPropertyCascadeAcrossLevels(t *testing.T) {
+	t.Run("state rule inherits undeclared properties from base rules", func(t *testing.T) {
+		sheet := mustParse(t, `
+Button { padding: 8px; border-radius: 4px; background: #111111; color: #eeeeee; }
+#go:hover { background: #222222; }
+`)
+		got := sheet.Resolve(Meta{Type: "Button", ID: "go", Hover: true}, Resolved{})
+		assertValues(t, got, map[string]string{
+			"padding":       "8px",
+			"border-radius": "4px",
+			"background":    "#222222",
+			"color":         "#eeeeee",
+		})
+	})
+
+	t.Run("class fills in what id leaves undeclared", func(t *testing.T) {
+		sheet := mustParse(t, `
+.warning { color: #ff0000; font-size: 20px; }
+#title { font-size: 30px; }
+`)
+		got := sheet.Resolve(Meta{Type: "Label", Class: "warning", ID: "title"}, Resolved{})
+		assertValues(t, got, map[string]string{"color": "#ff0000", "font-size": "30px"})
+	})
+
+	t.Run("higher-level shorthand clears lower-level longhands", func(t *testing.T) {
+		sheet := mustParse(t, `
+Button { border-color: #111111; border-width: 9px; }
+#go { border: 2px solid #222222; }
+`)
+		got := sheet.Resolve(Meta{Type: "Button", ID: "go"}, Resolved{})
+		assertValues(t, got, map[string]string{"border": "2px solid #222222"})
+	})
+
+	t.Run("higher-level longhand overrides shorthand component only", func(t *testing.T) {
+		sheet := mustParse(t, `
+Button { border: 2px solid #222222; }
+#go { border-color: #111111; }
+`)
+		got := sheet.Resolve(Meta{Type: "Button", ID: "go"}, Resolved{})
+		// border-color replaces the color component; the width from the
+		// lower-level shorthand still applies through values["border"].
+		assertValues(t, got, map[string]string{"border": "2px solid #222222", "border-color": "#111111"})
 	})
 }
 
@@ -275,6 +319,23 @@ Button { font-size: 18px; }
 				t.Errorf("%s = %q leaked into Column, want no value", k, v)
 			}
 		}
+	})
+
+	t.Run("text properties inherit, decoration does not", func(t *testing.T) {
+		parent := Resolved{Values: map[string]string{
+			"text-align":      "center",
+			"line-height":     "30px",
+			"text-decoration": "underline",
+		}}
+		got := sheet.Resolve(Meta{Type: "Column"}, parent)
+		assertValues(t, got, map[string]string{"text-align": "center", "line-height": "30px"})
+	})
+
+	t.Run("own rule overrides inherited alignment", func(t *testing.T) {
+		sheet := mustParse(t, `Label { text-align: right; }`)
+		parent := Resolved{Values: map[string]string{"text-align": "center"}}
+		got := sheet.Resolve(Meta{Type: "Label"}, parent)
+		assertValues(t, got, map[string]string{"text-align": "right"})
 	})
 
 	t.Run("result is a copy", func(t *testing.T) {

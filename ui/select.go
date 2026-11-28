@@ -619,7 +619,7 @@ func (p *selectPopupWidget) measure(constraints Constraints) Size {
 	if _, ok := styleDimension(p.resolved.Values, "height"); !ok {
 		style.height = natural.Height
 	}
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func (p *selectPopupWidget) arrange(bounds render.Rect) {

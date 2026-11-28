@@ -550,7 +550,7 @@ func (p *tooltipPopupWidget) setResolved(resolved internalstyle.Resolved) {
 // explicit stylesheet width or height wins over the natural size.
 func (p *tooltipPopupWidget) measure(constraints Constraints) Size {
 	style := tooltipPopupComponentStyle(p, p.resolved)
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func (p *tooltipPopupWidget) arrange(bounds render.Rect) { p.bounds = bounds }

@@ -141,8 +141,15 @@ func (b *ButtonWidget) drawWithStyle(ctx *drawContext, style componentStyle) {
 	drawComponentBox(ctx, b.bounds, drawStyle)
 	bitmap := b.rasterize()
 	if bitmap.Width != 0 || bitmap.Height != 0 {
-		dst := centeredBitmapRect(styleContentRect(b.bounds, drawStyle), *bitmap)
-		ctx.DrawText(b.text, driver.Point{X: dst.X, Y: dst.Y}, style.text, b.face)
+		content := styleContentRect(b.bounds, drawStyle)
+		// Buttons center their label by default; an explicit text-align
+		// moves it left or right while the vertical centering stays.
+		at := driver.Point{
+			X: textX(content, float64(bitmap.Width), drawStyle.textAlign),
+			Y: content.Y + (content.Height-float64(bitmap.Height))/2,
+		}
+		ctx.DrawText(b.text, at, style.text, b.face)
+		drawTextDecoration(ctx, at, *bitmap, drawStyle)
 	}
 	if focusRing && style.borderRadius <= 0 {
 		for _, strip := range focusStrips(b.bounds, focusBorderWidth) {

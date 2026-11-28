@@ -1,0 +1,47 @@
+# ui — 公共组件包
+
+`ui` 是 Meltemi 对应用开发者暴露的唯一公共包：
+
+```go
+import "github.com/zhoudm1743/meltemi/ui"
+```
+
+它提供密封的 `Component` 句柄（`component.go`）：应用通过 `Column`、`Button` 等构造函数组合组件树，内置组件实现的内部契约不对外暴露，因此公共 API 不泄漏 GLFW、OpenGL 或操作系统类型。
+
+## 组件一览
+
+| 类别 | 组件 | 主要文件 |
+| --- | --- | --- |
+| 布局 | `Column`、`Row`、`Stack`、`Scroll`、`Spacer` | `column.go`、`row.go`、`stack.go`、`scroll.go`、`spacer.go`、`layout.go` |
+| 基础 | `Label`、`Button`、`Image`、`Checkbox` | `label.go`、`button.go`、`image.go`、`checkbox.go` |
+| 文本输入 | `Input`、`Password`、`TextArea` | `input.go`、`input_draw.go`、`textarea.go`、`textarea_draw.go` |
+| 表单 | `RadioGroup`、`Select`、`Slider`、`ProgressBar` | `radio.go`、`select.go`、`slider.go`、`progress.go` |
+| 容器 | `Tabs`、`Modal`、`Tooltip` | `tabs.go`、`modal.go`、`tooltip.go` |
+| 菜单 | `Menu` / `MenuItem`、自绘菜单栏 | `menu.go`、`menubar.go`、`overlay.go` |
+
+支撑文件：
+
+- `app.go`、`window.go`：应用与窗口的链式 API，生命周期与退出策略配置。
+- `renderer.go`：默认后端接线（GLFW 窗口 + OpenGL 渲染器）。
+- `theme.go`、`style.go`：内置主题调色板与外部样式表加载。
+- `textedit.go`、`multiedit.go`、`grapheme.go`：单行/多行编辑的共享逻辑与字素边界。
+- `composition.go`：输入法预编辑状态。
+- `tray.go`、`dialog.go`：托盘与文件对话框的公共封装。
+- `capability.go`：桌面能力查询，能力缺失时返回错误而不是静默假装成功。
+- `event.go`：事件类型与分发。
+
+## 使用约束
+
+- 所有 UI 对象只在 UI 线程访问；其他 goroutine 通过 `App.Post()` 投递更新。
+- `App.Run()` 每进程只调用一次，并锁定 UI 所用操作系统线程。
+- 组件通过 `SetText()`、`SetValue()` 等方法主动更新；直接改绑定指针不会自动通知。
+
+快速示例、样式表写法和演示程序见仓库根目录 [README.md](../README.md)；架构与 API 设计方向见 [doc/总体设计.md](../doc/总体设计.md)。
+
+## 测试
+
+本包测试为不依赖 cgo 的无头单元测试，使用 `internal/driver/fake` 假后端和记录绘制指令的假渲染器运行：
+
+```bash
+go test ./ui -count=1
+```

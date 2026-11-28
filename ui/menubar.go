@@ -107,7 +107,7 @@ func (b *menuBarWidget) measure(constraints Constraints) Size {
 			style.height = max(menuBarDefaultHeight, style.height)
 		}
 	}
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func subtractConstraint(value, inset float64) float64 {
@@ -257,7 +257,7 @@ func (i *menuItemWidget) measure(constraints Constraints) Size {
 	i.clearDisabledInteraction()
 	i.refreshText()
 	style := menuItemComponentStyle(i, i.resolved)
-	return clampSize(Size{Width: style.width, Height: style.height}, constraints)
+	return clampSize(style.clampedSize(), constraints)
 }
 
 func (i *menuItemWidget) arrange(bounds render.Rect) {
