@@ -146,8 +146,9 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	if radius, ok := styleDimension(values, "border-radius"); ok {
 		s.borderRadius = radius
 	}
-	if padding, err := internalstyle.ParsePadding(values["padding"]); err == nil && values["padding"] != "" {
-		s.padding = expandPadding(padding)
+	if padding := resolved.Values["padding"]; padding != "" || resolved.Values["padding-top"] != "" || resolved.Values["padding-right"] != "" ||
+		resolved.Values["padding-bottom"] != "" || resolved.Values["padding-left"] != "" {
+		s.padding = styledPadding(s.padding, resolved.Values)
 	}
 	if width, ok := styleDimension(values, "width"); ok {
 		s.width = width
@@ -233,6 +234,31 @@ func expandPadding(values []internalstyle.Dimension) edgePadding {
 	default:
 		return edgePadding{}
 	}
+}
+
+// styledPadding resolves the padding shorthand and the four side longhands
+// over a base value: the shorthand resets all four sides, a longhand
+// overrides just its side, and with no declaration the base stays.
+func styledPadding(base edgePadding, values map[string]string) edgePadding {
+	padding := base
+	if raw := values["padding"]; raw != "" {
+		if dims, err := internalstyle.ParsePadding(raw); err == nil {
+			padding = expandPadding(dims)
+		}
+	}
+	if value, ok := styleDimension(values, "padding-top"); ok {
+		padding.top = value
+	}
+	if value, ok := styleDimension(values, "padding-right"); ok {
+		padding.right = value
+	}
+	if value, ok := styleDimension(values, "padding-bottom"); ok {
+		padding.bottom = value
+	}
+	if value, ok := styleDimension(values, "padding-left"); ok {
+		padding.left = value
+	}
+	return padding
 }
 
 func labelComponentStyle(label *LabelWidget, resolved internalstyle.Resolved) componentStyle {
@@ -548,9 +574,7 @@ func containerComponentStyle(gap, padding float64, gapExplicit, paddingExplicit 
 		}
 	}
 	if !paddingExplicit {
-		if values, err := internalstyle.ParsePadding(resolved.Values["padding"]); err == nil && resolved.Values["padding"] != "" {
-			s.padding = expandPadding(values)
-		}
+		s.padding = styledPadding(s.padding, resolved.Values)
 	}
 	return s
 }

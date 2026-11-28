@@ -589,7 +589,11 @@ func TestWindowContentStyleFailureIsAtomic(t *testing.T) {
 	syncStyleUI(t, a)
 	oldRouter := window.router
 	oldDuplicates := map[string]bool{"duplicate": true}
-	if window.root != oldRoot || oldRouter == nil || oldRouter.root != oldRoot || oldInput.clipboard != target || !reflect.DeepEqual(window.duplicateIDs, oldDuplicates) {
+	main, isMain := window.root.(*mainWidget)
+	if !isMain || main.child != oldRoot {
+		t.Fatalf("initial root = %T, want Main surface around the content %p", window.root, oldRoot)
+	}
+	if oldRouter == nil || oldRouter.root != window.root || oldInput.clipboard != target || !reflect.DeepEqual(window.duplicateIDs, oldDuplicates) {
 		t.Fatalf("initial live state is not the expected old tree: root=%p router=%p clipboard=%v duplicates=%v", window.root, oldRouter, oldInput.clipboard, window.duplicateIDs)
 	}
 	begins := renderer.begins
@@ -606,11 +610,11 @@ func TestWindowContentStyleFailureIsAtomic(t *testing.T) {
 	if a.err() == nil || !strings.Contains(a.err().Error(), "font size 0") {
 		t.Fatalf("application error = %v, want font-size 0 failure", a.err())
 	}
-	if window.root != oldRoot {
-		t.Errorf("failed Content root = %p, want old root %p", window.root, oldRoot)
+	if window.content != oldRoot {
+		t.Errorf("failed Content content = %p, want old root %p", window.content, oldRoot)
 	}
-	if window.router != oldRouter || window.router.root != oldRoot {
-		t.Errorf("failed Content router = %p with root %p, want old router %p with old root", window.router, window.router.root, oldRouter)
+	if window.router != oldRouter || window.router.root != window.root {
+		t.Errorf("failed Content router = %p with root %p, want old router %p with live root", window.router, window.router.root, oldRouter)
 	}
 	if oldInput.clipboard != target || newInput.clipboard != nil {
 		t.Errorf("failed Content clipboards = old %v new %v, want old target and new nil", oldInput.clipboard, newInput.clipboard)

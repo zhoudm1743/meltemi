@@ -368,6 +368,77 @@ func ParseBorder(s string) (Border, error) {
 	return Border{Width: width, Color: color}, nil
 }
 
+// ParseJustifyContent parses the main-axis distribution of a container:
+// start, center, end or space-between.
+func ParseJustifyContent(s string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "start":
+		return "start", nil
+	case "center":
+		return "center", nil
+	case "end":
+		return "end", nil
+	case "space-between":
+		return "space-between", nil
+	}
+	return "", fmt.Errorf("unsupported justify-content %q: use start, center, end or space-between", s)
+}
+
+// ParseCrossAlignment parses the cross-axis alignment of a container or a
+// single child: start, center or end. The zero value (stretch) is the
+// default and has no keyword in this subset.
+func ParseCrossAlignment(s string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "start":
+		return "start", nil
+	case "center":
+		return "center", nil
+	case "end":
+		return "end", nil
+	}
+	return "", fmt.Errorf("unsupported alignment %q: use start, center or end", s)
+}
+
+// MarginWidth is one margin side: a px length or auto, which absorbs free
+// space in the layout pass.
+type MarginWidth struct {
+	Value float64
+	Auto  bool
+}
+
+// ParseMarginWidth parses a single margin side: "auto" or a px length.
+func ParseMarginWidth(s string) (MarginWidth, error) {
+	if strings.EqualFold(strings.TrimSpace(s), "auto") {
+		return MarginWidth{Auto: true}, nil
+	}
+	dimension, err := ParseDimension(s)
+	if err != nil {
+		return MarginWidth{}, err
+	}
+	return MarginWidth{Value: dimension.Value}, nil
+}
+
+// ParseMargin parses the margin shorthand: one to four margin widths. The
+// CSS shorthand expansion into individual sides is left to the consumer.
+func ParseMargin(s string) ([]MarginWidth, error) {
+	fields := strings.Fields(s)
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("margin requires at least one value")
+	}
+	if len(fields) > 4 {
+		return nil, fmt.Errorf("margin accepts at most four values, got %d", len(fields))
+	}
+	sides := make([]MarginWidth, len(fields))
+	for i, field := range fields {
+		side, err := ParseMarginWidth(field)
+		if err != nil {
+			return nil, fmt.Errorf("invalid margin value %q: %v", field, err)
+		}
+		sides[i] = side
+	}
+	return sides, nil
+}
+
 // TextAlignment is a horizontal text alignment inside the content rect.
 type TextAlignment uint8
 

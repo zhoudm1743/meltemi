@@ -8,9 +8,11 @@
 
 - 选择器：`Button`、`.field`、`#login`，状态 `:hover`、`:focus`、`:disabled`、`:checked`、`:pressed`。
 - 声明：颜色、字体、字号、背景、边框、圆角、透明度、内外边距、宽高与 min/max 尺寸、行高、文本对齐（left/center/right，作用于 Label/Button 绘制）、文本装饰（none/underline/line-through，作用于 Label/Button 绘制）。
+- 边距语法：`padding` 与 `margin` 简写（1-4 值）加 `padding-top/right/bottom/left`、`margin-top/right/bottom/left` 单边长写；简写重置四个单边，长写只覆盖对应边。`margin` 支持 `auto`：Column/Row 中 auto 边距吸收自由空间（单边全吸、双边均分），主轴上全部 auto 边距先于 `justify-content` 均分剩余空间，交叉轴上优先于对齐并取代默认拉伸。
+- 容器位置参数：Column/Row 支持 `align-items`（start/center/end，默认 stretch）、子组件 `align-self` 覆盖、`justify-content`（start/center/end/space-between）；Stack/Scroll 仅应用子组件的 `margin`。
 - 颜色值：`#RGB`、`#RRGGBB`、`#RRGGBBAA`、`rgb()`/`rgba()`（逗号分隔，通道支持整数或百分比）和 CSS1 命名色（white、black、transparent、red、green、lime、blue、yellow、aqua、fuchsia、gray、silver、maroon、olive、navy、purple、teal）。
-- 继承：`font-family`、`font-size`、`color`、`text-align`、`line-height` 向子组件继承；其余属性不继承。
-- 不支持复合/后代/分组选择器、媒体查询、`!important`、margin 等；任何超出子集的内容都带源码位置报错，而不是静默忽略。
+- 继承：`font-family`、`font-size`、`color`、`text-align`、`line-height` 向子组件继承；其余属性（含 margin 与对齐）不继承。
+- 不支持复合/后代/分组选择器、媒体查询、`!important`、margin 折叠、绝对定位等；任何超出子集的内容都带源码位置报错，而不是静默忽略。
 
 ## 文件划分
 

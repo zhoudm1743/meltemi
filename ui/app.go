@@ -81,6 +81,8 @@ type App struct {
 	faceCache map[styleFaceKey]*text.Face
 	sheet     *internalstyle.Sheet
 	stopping  bool
+
+	windowBackground render.Color
 }
 
 type styleFaceKey struct {
@@ -319,9 +321,19 @@ func New() *App {
 		newTrayService:   desktop.NewTrayService,
 		newDialogService: desktop.NewDialogService,
 		closeFace:        func(face *text.Face) error { return face.Close() },
+		windowBackground: defaultWindowBackground,
 	}
 	a.newFace = a.createDefaultFace
 	return a
+}
+
+// SetWindowBackground changes the clear color behind every window's content
+// and repaints all live windows at once, so a theme switch takes effect
+// immediately. It must be called on the UI thread; the default is opaque
+// white.
+func (a *App) SetWindowBackground(r, g, b, alpha float32) {
+	a.windowBackground = render.Color{R: r, G: g, B: b, A: alpha}
+	a.redrawAll()
 }
 
 // RegisterFont registers TTF/OTF data under name, replacing any previous
@@ -485,12 +497,12 @@ func (a *App) postResult(fn func() error) error {
 }
 
 // Window returns a detached window configuration. Its native resources are
-// created by Show on the UI thread.
+// created by Show on the UI thread. The content root is an empty Main
+// surface until Content installs the real tree.
 func (a *App) Window(title string) *Window {
 	config := driver.DefaultConfig()
 	config.Title = title
-	root := Column()
-	return &Window{app: a, config: config, root: root, content: root}
+	return &Window{app: a, config: config, root: newMainWidget(nil)}
 }
 
 // Windows returns a copy of the live, successfully created windows in creation

@@ -19,6 +19,8 @@ import "github.com/zhoudm1743/meltemi/ui"
 | 容器 | `Tabs`、`Modal`、`Tooltip` | `tabs.go`、`modal.go`、`tooltip.go` |
 | 菜单 | `Menu` / `MenuItem`、自绘菜单栏 | `menu.go`、`menubar.go`、`overlay.go` |
 
+窗口结构说明：每个窗口的内容始终由内部的 `Main` 面包裹（`main.go`；带菜单栏时根为 `Column(MenuBar, Main)`）。`Main` 是样式表的窗口级挂钩：`Main { }` 类型规则可设窗口背景、默认文字颜色/字体和整体内边距，并经继承灌入整棵组件树；`Window.ID()` / `Window.Class()` 可逐窗口命名该表面供 `#id` / `.class` 选择。
+
 支撑文件：
 
 - `app.go`、`window.go`：应用与窗口的链式 API，生命周期与退出策略配置。

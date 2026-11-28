@@ -105,9 +105,12 @@ func (s *ScrollLayout) arrange(bounds render.Rect) {
 	s.viewport = s.viewportSize(Size{Width: bounds.Width, Height: bounds.Height})
 	s.SetOffset(s.offsetX, s.offsetY)
 	viewport := s.viewportRect()
+	// Margins inset the content inside the viewport (auto sides count as
+	// zero); the offset still translates the full margin box.
+	margin := marginOf(componentStyleValues(s.content))
 	s.content.arrange(render.Rect{
-		X:      viewport.X - s.offsetX,
-		Y:      viewport.Y - s.offsetY,
+		X:      viewport.X - s.offsetX + margin.left.size,
+		Y:      viewport.Y - s.offsetY + margin.top.size,
 		Width:  s.contentSize.Width,
 		Height: s.contentSize.Height,
 	})

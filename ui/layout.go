@@ -1,6 +1,11 @@
 package ui
 
-import "github.com/zhoudm1743/meltemi/internal/render"
+import (
+	"strings"
+
+	"github.com/zhoudm1743/meltemi/internal/render"
+	internalstyle "github.com/zhoudm1743/meltemi/internal/style"
+)
 
 // Size is the width and height of a component in logical units.
 type Size struct {
@@ -76,6 +81,138 @@ func measureSpace(c Constraints, padding float64) contentSpace {
 func isSpacerComponent(c component) bool {
 	_, ok := c.(*SpacerWidget)
 	return ok
+}
+
+// marginWidth is one margin side: a fixed length or auto, which absorbs
+// free space during the container's arrange pass.
+type marginWidth struct {
+	size float64
+	auto bool
+}
+
+// margins is the per-side margin box of a component. Auto sides carry no
+// fixed size; the container that arranges the component resolves them
+// against the free space of its content box.
+type margins struct {
+	top, right, bottom, left marginWidth
+}
+
+// horizontal and vertical are the fixed margin sizes of each axis; auto
+// sides contribute nothing until the arrange pass resolves them.
+func (m margins) horizontal() float64 { return m.left.size + m.right.size }
+func (m margins) vertical() float64   { return m.top.size + m.bottom.size }
+
+// splitH divides free cross space between the horizontal auto sides: both
+// auto take half each, one auto side takes all, and with no auto side the
+// space stays untouched. Negative free space yields zero — auto margins
+// absorb space but never shrink a component.
+func (m margins) splitH(free float64) (left, right float64) {
+	if free <= 0 {
+		return 0, 0
+	}
+	switch {
+	case m.left.auto && m.right.auto:
+		return free / 2, free / 2
+	case m.left.auto:
+		return free, 0
+	case m.right.auto:
+		return 0, free
+	}
+	return 0, 0
+}
+
+// splitV is splitH on the vertical axis.
+func (m margins) splitV(free float64) (top, bottom float64) {
+	if free <= 0 {
+		return 0, 0
+	}
+	switch {
+	case m.top.auto && m.bottom.auto:
+		return free / 2, free / 2
+	case m.top.auto:
+		return free, 0
+	case m.bottom.auto:
+		return 0, free
+	}
+	return 0, 0
+}
+
+// expandMargin expands the 1-4 value margin shorthand the way CSS does.
+func expandMargin(values []internalstyle.MarginWidth) margins {
+	a := marginWidthOf(values[0])
+	if len(values) == 1 {
+		return margins{a, a, a, a}
+	}
+	b := marginWidthOf(values[1])
+	if len(values) == 2 {
+		return margins{a, b, a, b}
+	}
+	c := marginWidthOf(values[2])
+	if len(values) == 3 {
+		return margins{a, b, c, b}
+	}
+	return margins{a, b, c, marginWidthOf(values[3])}
+}
+
+// marginWidthOf converts a parsed stylesheet margin side to the layout
+// package's margin side.
+func marginWidthOf(side internalstyle.MarginWidth) marginWidth {
+	return marginWidth{size: side.Value, auto: side.Auto}
+}
+
+// marginSideOf parses one already validated margin longhand; a value that
+// fails to parse falls back to zero instead of failing the layout pass.
+func marginSideOf(raw string) marginWidth {
+	side, err := internalstyle.ParseMarginWidth(raw)
+	if err != nil {
+		return marginWidth{}
+	}
+	return marginWidth{size: side.Value, auto: side.Auto}
+}
+
+// marginOf resolves the margin shorthand plus the four side longhands of a
+// component's stylesheet values into its margin box. The shorthand resets
+// all four sides; a longhand overrides just its side. Auto sides absorb
+// free space in the arranging container (Column/Row); containers without
+// a distribution pass (Stack, Scroll) treat auto as zero.
+func marginOf(values map[string]string) margins {
+	var m margins
+	if raw := values["margin"]; raw != "" {
+		if sides, err := internalstyle.ParseMargin(raw); err == nil {
+			m = expandMargin(sides)
+		}
+	}
+	if raw := values["margin-top"]; raw != "" {
+		m.top = marginSideOf(raw)
+	}
+	if raw := values["margin-right"]; raw != "" {
+		m.right = marginSideOf(raw)
+	}
+	if raw := values["margin-bottom"]; raw != "" {
+		m.bottom = marginSideOf(raw)
+	}
+	if raw := values["margin-left"]; raw != "" {
+		m.left = marginSideOf(raw)
+	}
+	return m
+}
+
+// alignItemsOf reads a container's cross-axis alignment; the empty string
+// means stretch, the default that fills the cross axis.
+func alignItemsOf(values map[string]string) string {
+	return strings.ToLower(values["align-items"])
+}
+
+// alignSelfOf reads a child's cross-axis alignment override; the empty
+// string defers to the container's align-items.
+func alignSelfOf(values map[string]string) string {
+	return strings.ToLower(values["align-self"])
+}
+
+// justifyContentOf reads a container's main-axis distribution; the empty
+// string means start, the default that stacks from the beginning.
+func justifyContentOf(values map[string]string) string {
+	return strings.ToLower(values["justify-content"])
 }
 
 // intersectRects returns the intersection of a and b. When the rects do

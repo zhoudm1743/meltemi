@@ -111,6 +111,10 @@ func (r *RowLayout) measure(constraints Constraints) Size {
 			r.sizes = append(r.sizes, Size{})
 			continue
 		}
+		// The child measures inside its margin box; the row accumulates
+		// outer sizes so both the natural size and the per-child budget
+		// account for margins.
+		margin := marginOf(componentStyleValues(child))
 		inner := constraints
 		inner.Min.Width = 0
 		inner.Min.Height = max(inner.Min.Height-padding.vertical(), 0)
@@ -120,22 +124,23 @@ func (r *RowLayout) measure(constraints Constraints) Size {
 		if inner.Max.Height > 0 {
 			inner.Max.Height = max(inner.Max.Height-padding.vertical(), 0)
 		}
-		if (space.boundedHeight && space.height <= 0) || (space.boundedWidth && remaining <= 0) {
+		if (space.boundedHeight && space.height-margin.vertical() <= 0) || (space.boundedWidth && remaining-margin.horizontal() <= 0) {
 			r.sizes = append(r.sizes, Size{})
 			continue
 		}
 		if space.boundedHeight {
-			inner.Max.Height = space.height
+			inner.Max.Height = space.height - margin.vertical()
 		}
 		if space.boundedWidth {
-			inner.Max.Width = remaining
+			inner.Max.Width = remaining - margin.horizontal()
 		}
 		size := child.measure(inner)
-		r.sizes = append(r.sizes, size)
-		fixed += size.Width
-		content.Height = max(content.Height, size.Height)
-		content.Width += size.Width
-		remaining -= size.Width + style.gap
+		outer := Size{Width: size.Width + margin.horizontal(), Height: size.Height + margin.vertical()}
+		r.sizes = append(r.sizes, outer)
+		fixed += outer.Width
+		content.Height = max(content.Height, outer.Height)
+		content.Width += outer.Width
+		remaining -= outer.Width + style.gap
 	}
 	if spacers > 0 && space.boundedWidth {
 		if extra := space.width - fixed - style.gap*float64(len(r.children)-1); extra > 0 {
@@ -161,6 +166,12 @@ func (r *RowLayout) measure(constraints Constraints) Size {
 // with the parent bounds; every child rect is intersected with the
 // content box, so degenerate bounds collapse children to zero-size
 // points inside the row instead of sizes that draw outside it.
+//
+// Margins inset each child inside its measured outer box; align-items
+// (or a child's align-self) keeps the measured cross size and moves the
+// box to the start, middle or end instead of stretching; justify-content
+// distributes the free main-axis space that the fixed children and gaps
+// leave in the content box.
 func (r *RowLayout) arrange(bounds render.Rect) {
 	style := containerComponentStyle(r.gap, r.padding, r.gapExplicit, r.paddingExplicit, r.resolved)
 	padding := style.padding
@@ -171,19 +182,91 @@ func (r *RowLayout) arrange(bounds render.Rect) {
 		Width:  bounds.Width - padding.horizontal(),
 		Height: bounds.Height - padding.vertical(),
 	}, bounds)
+	gap := style.gap
 	x := content.X
+	n := len(r.children)
+	autoShare := 0.0
+	if n > 0 {
+		total := gap * float64(n-1)
+		for i := range r.children {
+			if i < len(r.sizes) {
+				total += r.sizes[i].Width
+			}
+		}
+		// Auto horizontal margins absorb the container's positive free
+		// space first, sharing it equally among every auto side;
+		// justify-content only distributes what remains (nothing, when auto
+		// margins took it). Spacers absorb the free space during measure
+		// when the row is bounded, leaving nothing for either mechanism.
+		free := content.Width - total
+		autoMargins := 0
+		for _, child := range r.children {
+			m := marginOf(componentStyleValues(child))
+			if m.left.auto {
+				autoMargins++
+			}
+			if m.right.auto {
+				autoMargins++
+			}
+		}
+		if free > 0 && autoMargins > 0 {
+			autoShare = free / float64(autoMargins)
+		}
+		remaining := free - autoShare*float64(autoMargins)
+		switch justifyContentOf(r.resolved.Values) {
+		case "center":
+			x += remaining / 2
+		case "end":
+			x += remaining
+		case "space-between":
+			if n > 1 && remaining > 0 {
+				gap += remaining / float64(n-1)
+			}
+		}
+	}
+	baseAlign := alignItemsOf(r.resolved.Values)
 	for i, child := range r.children {
-		width := 0.0
+		outer := Size{}
 		if i < len(r.sizes) {
-			width = r.sizes[i].Width
+			outer = r.sizes[i]
+		}
+		margin := marginOf(componentStyleValues(child))
+		left, right := margin.left.size, margin.right.size
+		if margin.left.auto {
+			left = autoShare
+		}
+		if margin.right.auto {
+			right = autoShare
+		}
+		align := alignSelfOf(componentStyleValues(child))
+		if align == "" {
+			align = baseAlign
+		}
+		// Auto vertical margins absorb the free cross space of this child's
+		// line, taking precedence over alignment and disabling the default
+		// stretch. Only the top share positions the box; the bottom share
+		// is invisible spacing.
+		topAuto, _ := margin.splitV(content.Height - outer.Height)
+		height := max(content.Height-margin.vertical(), 0)
+		childY := content.Y + margin.top.size + topAuto
+		if margin.top.auto || margin.bottom.auto {
+			height = max(outer.Height-margin.vertical(), 0)
+		} else if align != "" {
+			height = max(outer.Height-margin.vertical(), 0)
+			switch align {
+			case "center":
+				childY = content.Y + (content.Height-outer.Height)/2 + margin.top.size
+			case "end":
+				childY = content.Y + content.Height - outer.Height + margin.top.size
+			}
 		}
 		child.arrange(intersectRects(render.Rect{
-			X:      x,
-			Y:      content.Y,
-			Width:  width,
-			Height: content.Height,
+			X:      x + left,
+			Y:      childY,
+			Width:  max(outer.Width-margin.horizontal(), 0),
+			Height: height,
 		}, content))
-		x += width + style.gap
+		x += left + max(outer.Width-margin.horizontal(), 0) + right + gap
 	}
 }
 

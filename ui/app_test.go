@@ -125,24 +125,31 @@ func (b *uiTestBackend) NewWindow(config driver.Config) (driver.Window, error) {
 }
 
 type uiTestRenderer struct {
-	name      string
-	log       *uiTestLog
-	target    *uiTestTarget
-	beginErr  error
-	onBegin   func()
-	drawErr   error
-	endErr    error
-	begins    int
-	ends      int
-	closed    atomic.Bool
-	discarded bool
-	texts     []string
-	faces     []*text.Face
+	name        string
+	log         *uiTestLog
+	target      *uiTestTarget
+	beginErr    error
+	onBegin     func()
+	drawErr     error
+	endErr      error
+	begins      int
+	ends        int
+	closed      atomic.Bool
+	discarded   bool
+	texts       []string
+	faces       []*text.Face
+	beginColors []render.Color
+	// lastBegin is the snapshot of the most recent Begin color, written
+	// before the frame signal in End so a test goroutine reading it after
+	// receiving a frame is race-free (the channel receive synchronizes
+	// with the send that follows the snapshot).
+	lastBegin render.Color
 	frames    chan struct{}
 }
 
-func (r *uiTestRenderer) Begin(render.Color) error {
+func (r *uiTestRenderer) Begin(c render.Color) error {
 	r.begins++
+	r.beginColors = append(r.beginColors, c)
 	r.log.add("begin:" + r.name)
 	if err := r.target.MakeCurrent(); err != nil {
 		return err
@@ -169,6 +176,9 @@ func (r *uiTestRenderer) DrawImage(*render.Image, render.Rect, float64) error {
 func (r *uiTestRenderer) End() error {
 	r.ends++
 	r.log.add("end:" + r.name)
+	if len(r.beginColors) > 0 {
+		r.lastBegin = r.beginColors[len(r.beginColors)-1]
+	}
 	r.frames <- struct{}{}
 	return r.endErr
 }

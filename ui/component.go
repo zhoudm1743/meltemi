@@ -217,6 +217,8 @@ func resolvedComponentOpacity(c component) float64 {
 	switch c := c.(type) {
 	case *ColumnLayout:
 		resolved = c.resolved
+	case *mainWidget:
+		resolved = c.resolved
 	case *RowLayout:
 		resolved = c.resolved
 	case *StackLayout:
@@ -257,6 +259,59 @@ func resolvedComponentOpacity(c component) float64 {
 		resolved = c.resolved
 	}
 	return defaultComponentStyle().merge(resolved).opacity
+}
+
+// componentStyleValues returns the resolved stylesheet values of any
+// component, or nil for components that carry no style metadata. Layout
+// containers read children's values through this helper to position them
+// by margin, alignment and distribution declarations.
+func componentStyleValues(c component) map[string]string {
+	var resolved internalstyle.Resolved
+	switch c := c.(type) {
+	case *ColumnLayout:
+		resolved = c.resolved
+	case *mainWidget:
+		resolved = c.resolved
+	case *RowLayout:
+		resolved = c.resolved
+	case *StackLayout:
+		resolved = c.resolved
+	case *ScrollLayout:
+		resolved = c.resolved
+	case *SpacerWidget:
+		resolved = c.resolved
+	case *LabelWidget:
+		resolved = c.resolved
+	case *ButtonWidget:
+		resolved = c.resolved
+	case *CheckboxWidget:
+		resolved = c.resolved
+	case *RadioGroupWidget:
+		resolved = c.resolved
+	case *SelectWidget:
+		resolved = c.resolved
+	case *SliderWidget:
+		resolved = c.resolved
+	case *ProgressBarWidget:
+		resolved = c.resolved
+	case *TabsWidget:
+		resolved = c.resolved
+	case *ModalWidget:
+		resolved = c.resolved
+	case *TooltipWidget:
+		resolved = c.resolved
+	case *ImageWidget:
+		resolved = c.resolved
+	case *InputWidget:
+		resolved = c.resolved
+	case *TextAreaWidget:
+		resolved = c.resolved
+	case *menuBarWidget:
+		resolved = c.resolved
+	case *menuItemWidget:
+		resolved = c.resolved
+	}
+	return resolved.Values
 }
 
 // drawResolvedComponent paints one component inside its own opacity scope.

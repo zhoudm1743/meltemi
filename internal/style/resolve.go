@@ -84,9 +84,11 @@ func (s *Sheet) Resolve(meta Meta, inherited Resolved) Resolved {
 }
 
 // applyDeclarations folds one rule's properties into values in declaration
-// order: a plain assignment overwrites the same property, while the
-// background and border shorthands additionally evict the longhands they
-// replace, matching the shorthand-reset rule of the subset.
+// order: a plain assignment overwrites the same property, while a shorthand
+// additionally evicts the longhands it replaces, matching the
+// shorthand-reset rule of the subset. The padding and margin shorthands
+// reset their four side longhands; a surviving longhand overrides just its
+// side and is read together with the shorthand by consumers.
 func applyDeclarations(values map[string]string, properties []Property) {
 	for _, prop := range properties {
 		switch prop.Name {
@@ -95,6 +97,16 @@ func applyDeclarations(values map[string]string, properties []Property) {
 		case "border":
 			delete(values, "border-color")
 			delete(values, "border-width")
+		case "padding":
+			delete(values, "padding-top")
+			delete(values, "padding-right")
+			delete(values, "padding-bottom")
+			delete(values, "padding-left")
+		case "margin":
+			delete(values, "margin-top")
+			delete(values, "margin-right")
+			delete(values, "margin-bottom")
+			delete(values, "margin-left")
 		}
 		values[prop.Name] = prop.Value
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 var componentTypes = map[string]bool{
+	"Main":        true,
 	"Column":      true,
 	"Row":         true,
 	"Stack":       true,
@@ -32,7 +33,7 @@ var componentTypes = map[string]bool{
 
 // supportedComponentTypes lists the selectable component type names in
 // declaration order for parser error messages.
-const supportedComponentTypes = "Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, RadioGroup, Select, Slider, ProgressBar, Tabs, Modal, Tooltip, Image, MenuBar, MenuItem"
+const supportedComponentTypes = "Main, Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, RadioGroup, Select, Slider, ProgressBar, Tabs, Modal, Tooltip, Image, MenuBar, MenuItem"
 
 var statesByName = map[string]State{
 	"hover":    StateHover,
@@ -493,6 +494,21 @@ func validateValue(name, value string) (string, error) {
 		return value, err
 	case "padding":
 		_, err := ParsePadding(value)
+		return value, err
+	case "padding-top", "padding-right", "padding-bottom", "padding-left":
+		_, err := ParseDimension(value)
+		return value, err
+	case "margin":
+		_, err := ParseMargin(value)
+		return value, err
+	case "margin-top", "margin-right", "margin-bottom", "margin-left":
+		_, err := ParseMarginWidth(value)
+		return value, err
+	case "align-items", "align-self":
+		_, err := ParseCrossAlignment(value)
+		return value, err
+	case "justify-content":
+		_, err := ParseJustifyContent(value)
 		return value, err
 	case "border":
 		_, err := ParseBorder(value)

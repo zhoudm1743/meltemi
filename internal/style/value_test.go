@@ -162,6 +162,64 @@ func TestParseBorder(t *testing.T) {
 	}
 }
 
+func TestParseMargin(t *testing.T) {
+	ok := []struct {
+		in   string
+		want []MarginWidth
+	}{
+		{"8px", []MarginWidth{{Value: 8}}},
+		{"8px 16px", []MarginWidth{{Value: 8}, {Value: 16}}},
+		{"8px auto", []MarginWidth{{Value: 8}, {Auto: true}}},
+		{"auto", []MarginWidth{{Auto: true}}},
+		{"1px 2px 3px", []MarginWidth{{Value: 1}, {Value: 2}, {Value: 3}}},
+		{"1px auto 3px auto", []MarginWidth{{Value: 1}, {Auto: true}, {Value: 3}, {Auto: true}}},
+	}
+	for _, tc := range ok {
+		got, err := ParseMargin(tc.in)
+		if err != nil {
+			t.Errorf("ParseMargin(%q) returned error: %v", tc.in, err)
+			continue
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("ParseMargin(%q) = %+v, want %+v", tc.in, got, tc.want)
+		}
+	}
+	for _, in := range []string{"", "  ", "8px 8px 8px 8px 8px", "auto auto auto auto auto", "8em", "-4px", "50%"} {
+		if got, err := ParseMargin(in); err == nil {
+			t.Errorf("ParseMargin(%q) = %+v, want error", in, got)
+		}
+	}
+	for _, tc := range []struct {
+		in   string
+		want MarginWidth
+	}{
+		{"auto", MarginWidth{Auto: true}},
+		{"AUTO", MarginWidth{Auto: true}},
+		{"12px", MarginWidth{Value: 12}},
+	} {
+		got, err := ParseMarginWidth(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("ParseMarginWidth(%q) = %+v, %v; want %+v", tc.in, got, err, tc.want)
+		}
+	}
+	if got, err := ParseMarginWidth("wide"); err == nil {
+		t.Errorf("ParseMarginWidth(wide) = %+v, want error", got)
+	}
+}
+
+func TestStylePaddingMarginShorthandResetsLonghands(t *testing.T) {
+	t.Run("later shorthand clears earlier longhands", func(t *testing.T) {
+		sheet := mustParse(t, `Column { padding-left: 9px; margin-top: 7px; padding: 4px; margin: 8px; }`)
+		got := sheet.Resolve(Meta{Type: "Column"}, Resolved{})
+		assertValues(t, got, map[string]string{"padding": "4px", "margin": "8px"})
+	})
+	t.Run("longhand after shorthand overrides one side", func(t *testing.T) {
+		sheet := mustParse(t, `Column { padding: 4px; padding-left: 9px; margin: 8px; margin-top: auto; }`)
+		got := sheet.Resolve(Meta{Type: "Column"}, Resolved{})
+		assertValues(t, got, map[string]string{"padding": "4px", "padding-left": "9px", "margin": "8px", "margin-top": "auto"})
+	})
+}
+
 func TestParseTextAlignment(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -246,9 +304,29 @@ func TestParseLineHeightDeclaration(t *testing.T) {
 		"text-decoration: blink",
 		"min-width: -4px",
 		"max-height: 50%",
+		"margin: 4px 8px 2px 1px 0",
+		"margin: 1px 2px 3px 4px 5px",
+		"margin: auto auto auto auto auto",
+		"align-items: stretch",
+		"align-self: baseline",
+		"justify-content: space-around",
 	} {
 		if _, err := Parse(strings.NewReader("Label { " + decl + " }")); err == nil {
 			t.Errorf("Parse(%q) succeeded, want error", decl)
+		}
+	}
+	for _, decl := range []string{
+		"margin: 0",
+		"margin: 8px 16px",
+		"align-items: start",
+		"align-items: center",
+		"align-items: end",
+		"align-self: end",
+		"justify-content: start",
+		"justify-content: space-between",
+	} {
+		if _, err := Parse(strings.NewReader("Column { " + decl + " }")); err != nil {
+			t.Errorf("Parse(%q) returned error: %v", decl, err)
 		}
 	}
 }

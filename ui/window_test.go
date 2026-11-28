@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/zhoudm1743/meltemi/internal/driver"
+	"github.com/zhoudm1743/meltemi/internal/render"
 	"github.com/zhoudm1743/meltemi/internal/text"
 )
 
@@ -23,20 +24,32 @@ func (b *uiBlockingInitBackend) Init() error {
 	return b.err
 }
 
+// settleUI waits until every task posted so far — including the redraws
+// they trigger — has fully completed, then drains the renderer's frame
+// channel. It uses a pure core barrier (no trailing redraw of its own,
+// unlike App.Post): the buffered frame channel alone cannot distinguish a
+// stale frame of an earlier redraw from the current barrier's, so
+// receiving a frame proves nothing, while reaching the barrier proves
+// everything posted before it is done. Reading renderer state afterwards
+// is race-free because no writer is still in flight.
 func settleUI(t *testing.T, a *App, r *uiTestRenderer) {
 	t.Helper()
-drain:
-	for {
-		select {
-		case <-r.frames:
-		default:
-			break drain
+	drain := func() {
+		for {
+			select {
+			case <-r.frames:
+			default:
+				return
+			}
 		}
 	}
-	if err := a.Post(func() {}); err != nil {
+	drain()
+	barrier := make(chan struct{})
+	if err := a.core.Post(func() { close(barrier) }); err != nil {
 		t.Fatalf("Post barrier: %v", err)
 	}
-	receiveUI(t, r.frames, "Post redraw barrier")
+	<-barrier
+	drain()
 }
 
 func postBarrier(t *testing.T, a *App) {
@@ -340,6 +353,78 @@ func TestWindowClosePolicies(t *testing.T) {
 			t.Error("Face remains usable after final cleanup")
 		}
 	})
+}
+
+// TestEventInOneWindowRedrawsTheOther pins the cross-window invalidation
+// contract: a routed input event in one window repaints every live window,
+// because handlers routinely mutate state another window displays (the same
+// redraw-all contract App.Post gives posted tasks). Before this, only the
+// event-receiving window redrew and a second window showing shared state
+// went stale until its next native event.
+func TestEventInOneWindowRedrawsTheOther(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	done := runUIAsync(a)
+	firstTarget, firstRenderer := showUI(t, a.Window("first").Size(240, 120).Content(Button("go").OnClick(func() {})), backend, factory)
+	secondWindow := a.Window("second").Size(240, 120).Content(Label("mirror"))
+	_, secondRenderer := showUI(t, secondWindow, backend, factory)
+	settleUI(t, a, firstRenderer)
+	settleUI(t, a, secondRenderer)
+
+	injected := make(chan struct{})
+	if err := a.core.Post(func() {
+		defer close(injected)
+		firstTarget.handler(driver.Event{
+			Kind: driver.EventMouseButton, Window: firstTarget,
+			Position: driver.Point{X: 10, Y: 10}, Button: driver.MouseButtonLeft, Action: driver.ActionPress,
+		})
+		firstTarget.handler(driver.Event{
+			Kind: driver.EventMouseButton, Window: firstTarget,
+			Position: driver.Point{X: 10, Y: 10}, Button: driver.MouseButtonLeft, Action: driver.ActionRelease,
+		})
+	}); err != nil {
+		t.Fatalf("Post event injection: %v", err)
+	}
+	receiveUI(t, injected, "event injection")
+	receiveUI(t, firstRenderer.frames, "event window redraw")
+	receiveUI(t, secondRenderer.frames, "other window redraw")
+
+	a.Quit()
+	waitUIReturn(t, done)
+}
+
+// TestSetWindowBackgroundRepaintsAllWindows pins the theme-switch contract:
+// changing the clear color repaints every live window with the new color.
+func TestSetWindowBackgroundRepaintsAllWindows(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	done := runUIAsync(a)
+	_, firstRenderer := showUI(t, a.Window("one").Size(200, 100).Content(Label("a")), backend, factory)
+	_, secondRenderer := showUI(t, a.Window("two").Size(200, 100).Content(Label("b")), backend, factory)
+	settleUI(t, a, firstRenderer)
+	settleUI(t, a, secondRenderer)
+
+	if got := firstRenderer.lastBegin; got != defaultWindowBackground {
+		t.Fatalf("initial clear color = %+v, want the default white", got)
+	}
+	if err := a.Post(func() { a.SetWindowBackground(0.07, 0.09, 0.15, 1) }); err != nil {
+		t.Fatalf("Post SetWindowBackground: %v", err)
+	}
+	receiveUI(t, firstRenderer.frames, "first window repaint after background change")
+	receiveUI(t, secondRenderer.frames, "second window repaint after background change")
+	// The posted task's trailing redrawAll may still be rewriting the
+	// first renderer's snapshot; settle both windows before reading.
+	settleUI(t, a, firstRenderer)
+	settleUI(t, a, secondRenderer)
+	want := render.Color{R: 0.07, G: 0.09, B: 0.15, A: 1}
+	for name, r := range map[string]*uiTestRenderer{"first": firstRenderer, "second": secondRenderer} {
+		if got := r.lastBegin; got != want {
+			t.Errorf("%s window clear color = %+v, want %+v", name, got, want)
+		}
+	}
+
+	a.Quit()
+	waitUIReturn(t, done)
 }
 
 func TestCloseOneOfTwoWindows(t *testing.T) {

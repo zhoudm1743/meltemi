@@ -29,7 +29,9 @@ type renderer interface {
 	Discard()
 }
 
-var windowBackground = render.Color{R: 1, G: 1, B: 1, A: 1}
+// defaultWindowBackground is the clear color behind a window's content when
+// the App does not override it through SetWindowBackground.
+var defaultWindowBackground = render.Color{R: 1, G: 1, B: 1, A: 1}
 
 // Window is a chainable native window configuration and its live UI state.
 // Configuration methods are intended for use before Show; lifecycle and
@@ -48,6 +50,11 @@ type Window struct {
 	onResize    func(int, int)
 	onCancel    func()
 	visible     bool
+
+	// mainID and mainClass name the window's Main surface for stylesheet
+	// selectors; Content carries them onto every new root it composes.
+	mainID    string
+	mainClass string
 
 	target       render.Target
 	renderer     renderer
@@ -438,6 +445,34 @@ func (w *Window) replaceRoot(content component, menus []*MenuModel) error {
 	return nil
 }
 
+// ID names the window's Main surface for stylesheet ID selectors and
+// returns the window. It may be set before or after Show; the next Content
+// (or menu bar) composition carries it onto the root.
+func (w *Window) ID(value string) *Window {
+	if w == nil {
+		return nil
+	}
+	w.mainID = value
+	if main, ok := w.root.(*mainWidget); ok {
+		main.id = value
+	}
+	return w
+}
+
+// Class names the window's Main surface for stylesheet class selectors and
+// returns the window. Like ID it applies to the live root immediately and
+// to every root Content composes afterwards.
+func (w *Window) Class(value string) *Window {
+	if w == nil {
+		return nil
+	}
+	w.mainClass = value
+	if main, ok := w.root.(*mainWidget); ok {
+		main.class = value
+	}
+	return w
+}
+
 // CloseAction sets whether a confirmed close destroys or only hides the
 // window.
 func (w *Window) CloseAction(action CloseAction) *Window {
@@ -680,7 +715,7 @@ func (w *Window) redraw() error {
 		layoutComponent(layer.root, layer.bounds)
 	}
 
-	if err := w.renderer.Begin(windowBackground); err != nil {
+	if err := w.renderer.Begin(w.app.windowBackground); err != nil {
 		return err
 	}
 	ctx := &drawContext{face: w.app.face, painter: w.renderer, opacity: 1}
@@ -742,9 +777,11 @@ func (w *Window) handleEvent(event driver.Event) {
 			redraw = true
 		}
 		if redraw || tooltipRedraw || invalidated {
-			if err := w.redraw(); err != nil {
-				w.app.fail(fmt.Errorf("ui: redraw: %w", err))
-			}
+			// A routed event can mutate state shared with other windows
+			// (bindings, models owned by the app), so every live window
+			// repaints — the same contract App.Post gives posted tasks —
+			// not just the window that received the event.
+			w.app.redrawAll()
 		}
 	}
 }

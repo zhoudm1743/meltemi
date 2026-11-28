@@ -40,7 +40,11 @@ func installedMenuBar(t *testing.T, window *Window) (childContainer, component) 
 	if !ok {
 		t.Fatalf("menu bar %T is not a container", children[0])
 	}
-	return bar, children[1]
+	content := children[1]
+	if main, ok := content.(*mainWidget); ok {
+		content = main.child
+	}
+	return bar, content
 }
 
 func menuTitleAt(t *testing.T, window *Window, index int) component {
@@ -425,8 +429,8 @@ func TestWindowMenuLifecycleIsolation(t *testing.T) {
 		if len(fixture.window.overlays) != 0 {
 			t.Errorf("MenuBar removal left %d overlays", len(fixture.window.overlays))
 		}
-		if fixture.window.root != newContent {
-			t.Errorf("root after MenuBar removal = %p, want content %p", fixture.window.root, newContent)
+		if main, ok := fixture.window.root.(*mainWidget); !ok || main.child != newContent {
+			t.Errorf("root after MenuBar removal = %T %p, want Main surface around content %p", fixture.window.root, fixture.window.root, newContent)
 		}
 		barHeight := newContent.bounds.Y
 		if barHeight != 0 || newContent.bounds.Height != 180 {

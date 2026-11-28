@@ -128,7 +128,15 @@ func (s *StackLayout) arrange(bounds render.Rect) {
 		Height: bounds.Height - padding.vertical(),
 	}, bounds)
 	for _, child := range s.children {
-		child.arrange(content)
+		// Margins inset each layer inside the shared content rect; auto
+		// sides count as zero because a stack has no free space to absorb.
+		margin := marginOf(componentStyleValues(child))
+		child.arrange(intersectRects(render.Rect{
+			X:      content.X + margin.left.size,
+			Y:      content.Y + margin.top.size,
+			Width:  max(content.Width-margin.horizontal(), 0),
+			Height: max(content.Height-margin.vertical(), 0),
+		}, content))
 	}
 }
 

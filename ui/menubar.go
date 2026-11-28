@@ -575,11 +575,14 @@ func composeMenuRoot(window *Window, content component, menus []*MenuModel) (com
 	for _, model := range menus {
 		hasMenus = hasMenus || model != nil
 	}
+	main := newMainWidget(content)
+	main.id = window.mainID
+	main.class = window.mainClass
 	if !hasMenus {
-		return content, nil
+		return main, nil
 	}
 	bar := newMenuBarWidget(window, menus)
-	root := Column(bar, content)
+	root := Column(bar, main)
 	root.fillLast = true
 	return root, bar
 }
@@ -597,7 +600,14 @@ func (w *Window) MenuBar(menus ...*MenuModel) *Window {
 	w.app.noteErr(w.app.postResult(func() error {
 		content := w.content
 		if content == nil {
-			content = w.root
+			// The freshly created window's root is an empty Main surface;
+			// compose the menu around its (absent) child instead of
+			// wrapping the surface in a second Main.
+			if main, ok := w.root.(*mainWidget); ok {
+				content = main.child
+			} else {
+				content = w.root
+			}
 		}
 		return w.replaceRoot(content, menus)
 	}))

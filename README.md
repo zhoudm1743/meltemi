@@ -162,6 +162,11 @@ if err := app.LoadStyles("app.css"); err != nil {
 示例 CSS：
 
 ```css
+Main {
+    background: #f8fafc;
+    color: #1f2937;
+}
+
 .field {
     padding: 8px;
     border: 1px solid #cccccc;
@@ -183,7 +188,7 @@ if err := app.LoadStyles("app.css"); err != nil {
 }
 ```
 
-这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。级联按属性合并：状态选择器（如 `#login:hover`）只覆盖它声明的属性，其余属性继续从低优先级规则取值。颜色支持 `#RGB`、`#RRGGBB`、`#RRGGBBAA`、`rgb()`/`rgba()` 和 CSS1 命名色；`text-align`（Label/Button）、`text-decoration`（Label/Button）、`line-height`（TextArea）和 `min/max-width/height` 可用。
+这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。级联按属性合并：状态选择器（如 `#login:hover`）只覆盖它声明的属性，其余属性继续从低优先级规则取值。颜色支持 `#RGB`、`#RRGGBB`、`#RRGGBBAA`、`rgb()`/`rgba()` 和 CSS1 命名色；`text-align`（Label/Button）、`text-decoration`（Label/Button）、`line-height`（TextArea）和 `min/max-width/height` 可用；`margin`（含 `auto` 与单边长写）、`align-items`/`align-self`、`justify-content` 让样式表控制容器内子组件的间距、对齐与分布。每个窗口的内容由 `Main` 面包裹，是窗口级样式（背景、默认文字色、整体内边距）的挂钩，颜色/字体/行高/对齐从这里继承进整棵组件树；`Window.ID()`/`Window.Class()` 可逐窗口命名它。
 
 ## 菜单、托盘与文件对话框
 
@@ -248,7 +253,7 @@ _ = dialog // 可通过 dialog.Close() 主动取消
 | `go run ./cmd/meltemi-dialog` | 原生打开/保存文件对话框 |
 | `go run ./cmd/meltemi-frameless` | 无边框窗口与自绘标题栏 |
 | `go run ./cmd/meltemi-ime` | Fcitx 输入法和组合输入生命周期 |
-| `go run ./cmd/meltemi-game` | 文字 RPG 小游戏：gorm + SQLite 存档，登录/主窗口/属性窗口 |
+| `go run ./cmd/meltemi-game` | 文字 RPG 小游戏：gorm + SQLite 存档，登录/主窗口/属性/设置窗口，覆盖 Tabs、RadioGroup、Checkbox、Slider、Select、MenuBar、Modal、Tray、FileDialog 与明暗主题切换 |
 
 部分演示支持 `--font /path/to/font.otf` 指定主字体。未提供中文字体时，会通过纯 Go 的 fontscan 或平台字体候选查找系统回退字体。
 
