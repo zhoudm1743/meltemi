@@ -6,3 +6,4 @@ coverage.txt
 /wind-*
 /third_party/windows-text/
 .DS_Store
+meltemi-game.db
