@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zhoudm1743/meltemi/ui"
 )
@@ -150,8 +151,11 @@ func TestAppendLogTrimsToMaxLines(t *testing.T) {
 	if d.logLines[0] != "51" {
 		t.Errorf("oldest kept line = %q, want %q", d.logLines[0], "51")
 	}
-	if got := strings.Count(d.logLabel.Text(), "\n"); got != maxLogLines-1 {
-		t.Errorf("label newlines = %d, want %d", got, maxLogLines-1)
+	if got := strings.Count(d.logView.Value(), "\n"); got != maxLogLines-1 {
+		t.Errorf("log view newlines = %d, want %d", got, maxLogLines-1)
+	}
+	if got, want := d.logView.Cursor(), utf8.RuneCountInString(d.logText); got != want {
+		t.Errorf("log caret = %d, want %d (pinned to the newest entry)", got, want)
 	}
 }
 
@@ -290,6 +294,93 @@ func TestDefaultDBPathIsAbsoluteAndStable(t *testing.T) {
 	again, err := defaultDBPath()
 	if err != nil || again != path {
 		t.Errorf("second defaultDBPath = %q, %v; want same path %q", again, err, path)
+	}
+}
+
+func TestExportImportJSONRoundTrip(t *testing.T) {
+	hero := NewHero("进出口")
+	hero.Level = 7
+	hero.Exp = 320
+	hero.Gold = 999
+	hero.Difficulty = DifficultyHard
+	hero.AutoPotion = true
+	hero.PotionThreshold = 55
+	hero.Theme = ThemeDark
+
+	data, err := exportSaveJSON(hero)
+	if err != nil {
+		t.Fatalf("exportSaveJSON: %v", err)
+	}
+	got, err := importSaveJSON(data)
+	if err != nil {
+		t.Fatalf("importSaveJSON: %v", err)
+	}
+	if got != hero {
+		t.Errorf("round trip = %+v, want %+v", got, hero)
+	}
+}
+
+func TestImportSaveJSONValidation(t *testing.T) {
+	valid := Hero{Name: "完整", Level: 2, HP: 50, MaxHP: 100, MP: 10, MaxMP: 50}
+	validJSON, err := exportSaveJSON(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"not json", []byte("{")},
+		{"wrong version", []byte(`{"version":2,"hero":{"Name":"x","Level":1,"MaxHP":1,"MaxMP":1}}`)},
+		{"empty name", []byte(`{"version":1,"hero":{"Name":"","Level":1,"MaxHP":1,"MaxMP":1}}`)},
+		{"bad level", []byte(`{"version":1,"hero":{"Name":"x","Level":0,"MaxHP":1,"MaxMP":1}}`)},
+		{"hp out of range", []byte(`{"version":1,"hero":{"Name":"x","Level":1,"HP":999,"MaxHP":100,"MP":1,"MaxMP":50}}`)},
+	} {
+		if _, err := importSaveJSON(tc.data); err == nil {
+			t.Errorf("%s: importSaveJSON succeeded, want error", tc.name)
+		}
+	}
+	if _, err := importSaveJSON(validJSON); err != nil {
+		t.Errorf("valid export rejected: %v", err)
+	}
+}
+
+func TestApplySettingsMapsBindings(t *testing.T) {
+	d, _, _ := newFakeSmokeGame()
+	d.buildMainWidgets()
+	d.game = NewGame(NewHero("设置"), 1)
+	for i := 0; i < 250; i++ {
+		d.appendLog("凑数日志")
+	}
+
+	d.setDifficulty = DifficultyEasy
+	d.setAutoPotion = true
+	d.setThreshold = 45
+	d.setTheme = "浅色" // same as the current theme: no stylesheet reload
+	d.setLogLines = "100 行"
+	d.applySettings()
+
+	h := d.game.Hero
+	if h.Difficulty != DifficultyEasy || !h.AutoPotion || h.PotionThreshold != 45 {
+		t.Errorf("hero settings = %q/%v/%d, want 简单/true/45", h.Difficulty, h.AutoPotion, h.PotionThreshold)
+	}
+	if d.maxLogLines != 100 {
+		t.Errorf("maxLogLines = %d, want 100", d.maxLogLines)
+	}
+	if len(d.logLines) != 100 {
+		t.Errorf("logLines after trim = %d, want 100", len(d.logLines))
+	}
+}
+
+func TestThemeAndLogLinesLabelMapping(t *testing.T) {
+	if themeFromLabel(themeLabel(ThemeDark)) != ThemeDark || themeFromLabel(themeLabel(ThemeLight)) != ThemeLight {
+		t.Error("theme label mapping does not round-trip")
+	}
+	if got := parseLogLines("300 行"); got != 300 {
+		t.Errorf("parseLogLines(300 行) = %d, want 300", got)
+	}
+	if got := parseLogLines("胡说八道"); got != defaultMaxLogLines {
+		t.Errorf("parseLogLines(invalid) = %d, want default %d", got, defaultMaxLogLines)
 	}
 }
 

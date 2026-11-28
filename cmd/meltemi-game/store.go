@@ -176,12 +176,18 @@ func characterFromHero(userID uint, h Hero) Character {
 		Potions:    h.Potions,
 		StatPoints: h.StatPoints,
 		Scene:      h.Scene,
+
+		Difficulty:      h.Difficulty,
+		AutoPotion:      h.AutoPotion,
+		PotionThreshold: h.PotionThreshold,
+		Theme:           h.Theme,
 	}
 }
 
-// heroFromCharacter restores the in-memory hero from its row.
+// heroFromCharacter restores the in-memory hero from its row; saves written
+// before the settings columns existed pick up the defaults.
 func heroFromCharacter(ch *Character) Hero {
-	return Hero{
+	h := Hero{
 		Name:       ch.Name,
 		Level:      ch.Level,
 		Exp:        ch.Exp,
@@ -195,5 +201,12 @@ func heroFromCharacter(ch *Character) Hero {
 		Potions:    ch.Potions,
 		StatPoints: ch.StatPoints,
 		Scene:      ch.Scene,
+
+		Difficulty:      ch.Difficulty,
+		AutoPotion:      ch.AutoPotion,
+		PotionThreshold: ch.PotionThreshold,
+		Theme:           ch.Theme,
 	}
+	normalizeHeroSettings(&h)
+	return h
 }

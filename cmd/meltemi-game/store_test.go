@@ -138,3 +138,37 @@ func TestSaveCharacterRequiresUser(t *testing.T) {
 		t.Error("SaveCharacter with UserID 0 succeeded, want error")
 	}
 }
+
+func TestOldSaveWithoutSettingsGetsDefaults(t *testing.T) {
+	// A row written before the settings columns existed has zero values;
+	// loading must fill the documented defaults.
+	h := heroFromCharacter(&Character{UserID: 1, Name: "老存档", Level: 3})
+	if h.Difficulty != DifficultyNormal || h.PotionThreshold != 30 || h.Theme != ThemeLight {
+		t.Errorf("defaults = %q/%d/%q, want %q/30/%q",
+			h.Difficulty, h.PotionThreshold, h.Theme, DifficultyNormal, ThemeLight)
+	}
+}
+
+func TestSettingsRoundTrip(t *testing.T) {
+	store := openTestStore(t)
+	user, err := store.Register("设置怪", "secret-pw")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	hero := NewHero("设置怪")
+	hero.Difficulty = DifficultyHard
+	hero.AutoPotion = true
+	hero.PotionThreshold = 65
+	hero.Theme = ThemeDark
+	ch := characterFromHero(user.ID, hero)
+	if err := store.SaveCharacter(&ch); err != nil {
+		t.Fatalf("SaveCharacter: %v", err)
+	}
+	loaded, err := store.LoadCharacter(user.ID)
+	if err != nil {
+		t.Fatalf("LoadCharacter: %v", err)
+	}
+	if got := heroFromCharacter(loaded); got != hero {
+		t.Errorf("settings round trip = %+v, want %+v", got, hero)
+	}
+}

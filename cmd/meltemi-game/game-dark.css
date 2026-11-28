@@ -1,0 +1,147 @@
+/* Dark theme for cmd/meltemi-game, selected in 设置 → 界面 → 主题.
+ * Same selector layout as game.css so every component is covered. */
+
+Label {
+    color: #e5e7eb;
+    font-size: 14px;
+}
+
+Button {
+    background: #374151;
+    color: #f3f4f6;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 14px;
+}
+
+Button:hover {
+    background: #4b5563;
+    border: 1px solid #6b7280;
+}
+
+Button:disabled {
+    background: #1f2937;
+    color: #6b7280;
+    border: 1px solid #374151;
+}
+
+Input {
+    width: 300px;
+    height: 38px;
+    padding: 8px 10px;
+    background: #111827;
+    color: #f3f4f6;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+#login {
+    background: #2563eb;
+    color: #ffffff;
+    border: 1px solid #1d4ed8;
+}
+
+#login:hover {
+    background: #1d4ed8;
+    border: 1px solid #1e3fae;
+}
+
+#register {
+    background: #1f2937;
+    color: #60a5fa;
+    border: 1px solid #2563eb;
+}
+
+#register:hover {
+    background: #1e3a5f;
+    color: #93c5fd;
+    border: 1px solid #3b82f6;
+}
+
+#loginStatus {
+    color: #34d399;
+    font-size: 13px;
+}
+
+#scene {
+    color: #f0c674;
+    font-size: 16px;
+}
+
+#log {
+    height: 300px;
+    padding: 8px;
+    background: #111827;
+    color: #d1d5db;
+    border: 1px solid #374151;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+#log:disabled {
+    height: 300px;
+    padding: 8px;
+    background: #111827;
+    color: #d1d5db;
+    border: 1px solid #374151;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+#explore {
+    background: #2563eb;
+    color: #ffffff;
+    border: 1px solid #1d4ed8;
+}
+
+#explore:hover {
+    background: #1d4ed8;
+    border: 1px solid #1e3fae;
+}
+
+#attack {
+    background: #dc2626;
+    color: #ffffff;
+    border: 1px solid #b91c1c;
+}
+
+#attack:hover {
+    background: #b91c1c;
+    border: 1px solid #991b1b;
+}
+
+#skill {
+    background: #dc2626;
+    color: #ffffff;
+    border: 1px solid #b91c1c;
+}
+
+#skill:hover {
+    background: #b91c1c;
+    border: 1px solid #991b1b;
+}
+
+#saveStatus {
+    color: #34d399;
+    font-size: 13px;
+}
+
+.barLabel {
+    color: #9ca3af;
+    font-size: 12px;
+}
+
+#statName {
+    font-size: 16px;
+}
+
+#statPoints {
+    color: #f0c674;
+}
+
+#aboutTitle {
+    font-size: 16px;
+    color: #f0c674;
+}

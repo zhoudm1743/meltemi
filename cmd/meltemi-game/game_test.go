@@ -30,25 +30,93 @@ func TestExpToNext(t *testing.T) {
 }
 
 func TestSpawnMonsterDeterministicAndScaled(t *testing.T) {
-	a := SpawnMonster(1, newGameRNG(7))
-	b := SpawnMonster(1, newGameRNG(7))
+	a := SpawnMonster(1, DifficultyNormal, newGameRNG(7))
+	b := SpawnMonster(1, DifficultyNormal, newGameRNG(7))
 	if a != b {
 		t.Errorf("same seed spawned different monsters: %+v vs %+v", a, b)
 	}
 	if a.Name != "史莱姆" {
 		t.Errorf("level 1 monster = %q, want 史莱姆", a.Name)
 	}
-	if got := SpawnMonster(9, newGameRNG(7)); got.Name != "魔王" {
+	if got := SpawnMonster(9, DifficultyNormal, newGameRNG(7)); got.Name != "魔王" {
 		t.Errorf("level 9 monster = %q, want 魔王", got.Name)
 	}
-	if got := SpawnMonster(99, newGameRNG(7)); got.Name != "魔王" {
+	if got := SpawnMonster(99, DifficultyNormal, newGameRNG(7)); got.Name != "魔王" {
 		t.Errorf("level 99 monster = %q, want clamped 魔王", got.Name)
 	}
 	for level := 1; level <= 12; level++ {
-		m := SpawnMonster(level, newGameRNG(int64(level)))
+		m := SpawnMonster(level, DifficultyNormal, newGameRNG(int64(level)))
 		if m.HP <= 0 || m.Attack <= 0 || m.ExpReward <= 0 {
 			t.Errorf("level %d spawn has non-positive stats: %+v", level, m)
 		}
+	}
+}
+
+func TestSpawnMonsterDifficulty(t *testing.T) {
+	easy := SpawnMonster(5, DifficultyEasy, newGameRNG(11))
+	normal := SpawnMonster(5, DifficultyNormal, newGameRNG(11))
+	hard := SpawnMonster(5, DifficultyHard, newGameRNG(11))
+	if easy.MaxHP >= normal.MaxHP || normal.MaxHP >= hard.MaxHP {
+		t.Errorf("HP by difficulty: easy %d normal %d hard %d, want ascending", easy.MaxHP, normal.MaxHP, hard.MaxHP)
+	}
+	if easy.Attack >= normal.Attack || normal.Attack >= hard.Attack {
+		t.Errorf("attack by difficulty: easy %d normal %d hard %d, want ascending", easy.Attack, normal.Attack, hard.Attack)
+	}
+	if easy.GoldReward >= normal.GoldReward || normal.GoldReward >= hard.GoldReward {
+		t.Errorf("rewards by difficulty: easy %d normal %d hard %d, want ascending", easy.GoldReward, normal.GoldReward, hard.GoldReward)
+	}
+	if hard.Defense <= normal.Defense {
+		t.Errorf("hard defense %d should exceed normal %d", hard.Defense, normal.Defense)
+	}
+	if SpawnMonster(1, "手滑写错", newGameRNG(1)).MaxHP <= 0 {
+		t.Error("unknown difficulty should fall back to normal scaling")
+	}
+}
+
+func TestAutoPotionTriggersBelowThreshold(t *testing.T) {
+	hero := NewHero("自动嗑药")
+	hero.HP = 35
+	hero.AutoPotion = true
+	hero.PotionThreshold = 50
+	hero.Potions = 1
+	g := NewGame(hero, 3)
+	exploreUntilBattle(t, g)
+	g.Attack() // monster counters, HP is below 50%, auto potion must fire
+	if g.Hero.Potions != 0 {
+		t.Errorf("auto potion not consumed: potions %d", g.Hero.Potions)
+	}
+	if g.Hero.HP <= 35 {
+		t.Errorf("auto potion did not heal: HP %d, want above 35", g.Hero.HP)
+	}
+}
+
+func TestAutoPotionStaysQuietWhenOffOrHealthy(t *testing.T) {
+	hero := NewHero("硬扛")
+	hero.HP = 10
+	hero.Potions = 3
+	g := NewGame(hero, 4)
+	if lines := g.maybeAutoPotion(); lines != nil {
+		t.Errorf("auto potion while disabled = %v, want nil", lines)
+	}
+	hero.AutoPotion = true
+	g.Hero = hero
+	hero.HP = 90
+	g.Hero = hero
+	if lines := g.maybeAutoPotion(); lines != nil {
+		t.Errorf("auto potion above threshold = %v, want nil", lines)
+	}
+}
+
+func TestDieSetsFlagAndFee(t *testing.T) {
+	hero := NewHero("送死")
+	hero.HP, hero.Defense, hero.Gold = 1, 0, 100
+	g := NewGame(hero, 6)
+	exploreUntilBattle(t, g)
+	for i := 0; i < 20 && g.InBattle(); i++ {
+		g.Attack()
+	}
+	if !g.Died || g.DeathFee != 30 {
+		t.Errorf("Died=%v DeathFee=%d, want true/30", g.Died, g.DeathFee)
 	}
 }
 

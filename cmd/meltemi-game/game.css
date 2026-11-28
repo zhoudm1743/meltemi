@@ -76,18 +76,24 @@ Input {
     font-size: 16px;
 }
 
-#logScroll {
+#log {
     height: 300px;
+    padding: 8px;
     background: #f3f4f6;
+    color: #374151;
     border: 1px solid #d1d5db;
     border-radius: 6px;
-    padding: 8px;
+    font-size: 13px;
 }
 
-#log {
+#log:disabled {
+    height: 300px;
+    padding: 8px;
+    background: #f3f4f6;
     color: #374151;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
     font-size: 13px;
-    line-height: 20px;
 }
 
 #explore {
@@ -138,5 +144,10 @@ Input {
 }
 
 #statPoints {
+    color: #b45309;
+}
+
+#aboutTitle {
+    font-size: 16px;
     color: #b45309;
 }

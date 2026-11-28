@@ -9,6 +9,7 @@ import (
 // buildStatsWidgets creates the vitals bars, the attribute readouts and the
 // stat-point buttons; buildStatsWindow adds the window around them.
 func (d *gameUI) buildStatsWidgets() {
+	d.statsAvatar = ui.Image(d.avatar).ID("avatar")
 	d.statsName = ui.Label("").ID("statName")
 	d.statsLevel = ui.Label("").ID("statLevel")
 	d.statsExp = ui.Label("").ID("statExp")
@@ -35,14 +36,16 @@ func (d *gameUI) buildStatsWidgets() {
 func (d *gameUI) buildStatsWindow() {
 	d.buildStatsWidgets()
 	d.statsWin = d.app.Window(statsTitle).
-		Size(320, 480).
-		MinSize(280, 420).
+		Size(320, 520).
+		MinSize(280, 460).
+		Icon(d.icon).
 		OnClose(func() bool {
 			d.statsWin = nil
 			return true
 		}).
 		Content(
 			ui.Column(
+				d.statsAvatar,
 				d.statsName,
 				d.statsLevel,
 				ui.Label("经验").Class("barLabel"),

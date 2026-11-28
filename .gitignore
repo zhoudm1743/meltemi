@@ -7,3 +7,4 @@ coverage.txt
 /third_party/windows-text/
 .DS_Store
 meltemi-game.db
+/meltemi-game.exe

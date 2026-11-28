@@ -1,16 +1,20 @@
-// Command meltemi-game is a text RPG demo backed by gorm + SQLite: a login
-// window (register/login with bcrypt-hashed passwords), a main window (the
-// adventure log and the action buttons) and a stats window (vitals bars and
-// stat-point allocation). The game logic in game.go is pure and the store
-// runs in worker goroutines; every UI update is posted back to the UI
-// thread.
+// Command meltemi-game is a text RPG demo backed by gorm + SQLite and built
+// to exercise the whole component set: a login window (register/login with
+// bcrypt-hashed passwords), a main window (menu bar, adventure log, action
+// buttons), a stats window (vitals bars, stat-point allocation, avatar), a
+// settings window (Tabs with RadioGroup/Checkbox/Slider/Select), modals
+// (about, death, import confirmation), a resident tray, and JSON save
+// export/import through the native file dialogs. The game logic in game.go
+// is pure and the store runs in worker goroutines; every UI update is
+// posted back to the UI thread.
 //
 // With --smoke a timer-driven script drives the public widget API against a
 // throwaway database (or the --db one when given): log in — registering only
 // when the account is missing — explore until a battle starts, fight it out,
-// save, verify the row landed in SQLite, then close every window and let the
-// default last-window-quit policy end Run. Running the smoke twice against
-// the same --db file covers both the register and the login path.
+// change settings, save, verify the row landed in SQLite, exercise the
+// hide/restore path, then quit through the menu's own handler. Running the
+// smoke twice against the same --db file covers both the register and the
+// login path.
 package main
 
 import (
@@ -18,6 +22,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,20 +31,25 @@ import (
 	"github.com/zhoudm1743/meltemi/ui"
 )
 
-// gameCSS is the built-in theme, embedded so the game finds its styles no
-// matter which directory it is started from.
+// The built-in themes, embedded so the game finds its styles no matter
+// which directory it is started from.
 //
 //go:embed game.css
 var gameCSS []byte
 
+//go:embed game-dark.css
+var gameDarkCSS []byte
+
 const (
-	windowTitle     = "Meltemi 勇者传"
-	loginTitle      = "登录 · Meltemi 勇者传"
-	statsTitle      = "属性"
-	maxLogLines     = 300
-	smokeStartDelay = 500 * time.Millisecond
-	smokeStepDelay  = 150 * time.Millisecond
-	smokeDeadline   = 20 * time.Second
+	windowTitle        = "Meltemi 勇者传"
+	loginTitle         = "登录 · Meltemi 勇者传"
+	statsTitle         = "属性"
+	settingsTitle      = "设置"
+	maxLogLines        = 300 // default; the settings sheet can change it at runtime
+	defaultMaxLogLines = maxLogLines
+	smokeStartDelay    = 500 * time.Millisecond
+	smokeStepDelay     = 150 * time.Millisecond
+	smokeDeadline      = 25 * time.Second
 )
 
 // smokeRuntime and smokeTimer are the demo-level seams over App and the
@@ -86,8 +96,8 @@ type gameUI struct {
 	// Main window.
 	mainWin    *ui.Window
 	sceneLabel *ui.LabelWidget
-	logLabel   *ui.LabelWidget
-	logScroll  *ui.ScrollLayout
+	logView    *ui.TextAreaWidget
+	logText    string
 	logLines   []string
 	exploreBtn *ui.ButtonWidget
 	attackBtn  *ui.ButtonWidget
@@ -101,6 +111,7 @@ type gameUI struct {
 
 	// Stats window; handles are rebuilt every time it is reopened.
 	statsWin    *ui.Window
+	statsAvatar *ui.ImageWidget
 	statsName   *ui.LabelWidget
 	statsLevel  *ui.LabelWidget
 	statsHP     *ui.LabelWidget
@@ -119,11 +130,37 @@ type gameUI struct {
 	addHpBtn    *ui.ButtonWidget
 	addMpBtn    *ui.ButtonWidget
 
+	// Settings window; handles are rebuilt every time it is reopened. The
+	// set* fields are the widget bindings, mirrored into the hero by
+	// applySettings.
+	settingsWin     *ui.Window
+	settingsTab     int
+	difficultyRadio *ui.RadioGroupWidget
+	autoPotionCheck *ui.CheckboxWidget
+	thresholdSlider *ui.SliderWidget
+	thresholdLabel  *ui.LabelWidget
+	themeSelect     *ui.SelectWidget
+	logLinesSelect  *ui.SelectWidget
+	setDifficulty   string
+	setAutoPotion   bool
+	setThreshold    float64
+	setTheme        string
+	setLogLines     string
+
+	// Shared resources and runtime state.
+	icon        image.Image
+	avatar      image.Image
+	tray        *ui.Tray
+	theme       string
+	themePaths  map[string]string
+	maxLogLines int
+
 	smokeStepsComplete bool
 	smokeAuthTries     int
 	smokeExplores      int
 	smokeRounds        int
 	smokeSaveTries     int
+	smokeSettingsTries int
 
 	mu  sync.Mutex
 	err error
@@ -131,11 +168,16 @@ type gameUI struct {
 
 func newGameUI(app *ui.App, store *Store) *gameUI {
 	d := &gameUI{
-		app:      app,
-		smokeApp: app,
-		store:    store,
-		seed:     time.Now().UnixNano(),
-		goWork:   func(fn func()) { go fn() },
+		app:         app,
+		smokeApp:    app,
+		store:       store,
+		seed:        time.Now().UnixNano(),
+		goWork:      func(fn func()) { go fn() },
+		icon:        heroIcon(32),
+		avatar:      heroIcon(48),
+		theme:       ThemeLight,
+		themePaths:  map[string]string{},
+		maxLogLines: defaultMaxLogLines,
 	}
 	if app != nil {
 		d.postUI = app.Post
@@ -164,11 +206,66 @@ func (d *gameUI) firstErr() error {
 	return d.err
 }
 
-// init builds and shows the login window; it is posted before Run so the
-// window exists before any smoke timer fires.
+// init builds and shows the login window and the resident tray; it is
+// posted before Run so the window exists before any smoke timer fires.
 func (d *gameUI) init() {
+	d.setupTray()
 	d.buildLoginWindow()
 	d.loginWin.Show()
+}
+
+// setupTray installs the status-icon with the show/quit menu. Platforms
+// without a tray simply keep the menu-bar quit path.
+func (d *gameUI) setupTray() {
+	if d.app == nil || !d.app.Capabilities().Tray {
+		return
+	}
+	tray, err := ui.NewTray(d.icon, windowTitle)
+	if err != nil {
+		return
+	}
+	if err := tray.SetMenu(ui.Menu("",
+		ui.MenuItem("显示窗口").OnClick(d.showWindows),
+		ui.MenuSeparator(),
+		ui.MenuItem("退出").OnClick(d.quitGame),
+	)); err != nil {
+		return
+	}
+	if err := d.app.ShowTray(tray); err != nil {
+		return
+	}
+	d.tray = tray
+}
+
+// showWindows restores every game window from the tray.
+func (d *gameUI) showWindows() {
+	if d.user == nil {
+		if d.loginWin != nil {
+			d.loginWin.Show()
+		}
+		return
+	}
+	if d.mainWin != nil {
+		d.mainWin.Show()
+	}
+	if d.statsWin != nil {
+		d.statsWin.Show()
+	}
+	if d.settingsWin != nil {
+		d.settingsWin.Show()
+	}
+}
+
+// quitGame is the single quit path (menu 文件→退出 and the tray): final
+// save, then stop the event loop.
+func (d *gameUI) quitGame() {
+	if d.game != nil && d.user != nil {
+		ch := characterFromHero(d.user.ID, d.game.Hero)
+		if err := d.store.SaveCharacter(&ch); err != nil {
+			fmt.Printf("meltemi-game: final save failed: %v\n", err)
+		}
+	}
+	d.app.Quit()
 }
 
 // after schedules the next smoke step through the goroutine-safe Post.
@@ -201,27 +298,36 @@ func defaultDBPath() (string, error) {
 	return filepath.Join(dir, "meltemi-game.db"), nil
 }
 
-// loadStyles applies the --css override when one is given, and the embedded
-// theme otherwise. LoadStyles is path-based, so the embedded sheet goes
-// through a temp file; it is parsed into memory at load time, so the file is
-// removed again immediately.
-func loadStyles(app *ui.App, override string) error {
-	if override != "" {
-		return app.LoadStyles(override)
+// prepareThemeFiles writes the embedded stylesheets to temp files because
+// LoadStyles is path-based. The files stay alive for the process (the theme
+// Select reloads them at runtime) and are removed by the returned cleanup.
+func prepareThemeFiles() (map[string]string, func(), error) {
+	paths := make(map[string]string, 2)
+	var names []string
+	cleanup := func() {
+		for _, name := range names {
+			os.Remove(name)
+		}
 	}
-	tmp, err := os.CreateTemp("", "meltemi-game-*.css")
-	if err != nil {
-		return err
+	for theme, data := range map[string][]byte{ThemeLight: gameCSS, ThemeDark: gameDarkCSS} {
+		tmp, err := os.CreateTemp("", "meltemi-game-*.css")
+		if err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		if _, err := tmp.Write(data); err != nil {
+			tmp.Close()
+			cleanup()
+			return nil, nil, err
+		}
+		if err := tmp.Close(); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		names = append(names, tmp.Name())
+		paths[theme] = tmp.Name()
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(gameCSS); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return app.LoadStyles(tmp.Name())
+	return paths, cleanup, nil
 }
 
 func main() {
@@ -268,15 +374,26 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if err := loadStyles(app, *cssPath); err != nil {
-		if *cssPath != "" {
+	themePaths, cleanupThemes, err := prepareThemeFiles()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "meltemi-game: prepare themes: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanupThemes()
+
+	d := newGameUI(app, store)
+	d.themePaths = themePaths
+	if *cssPath != "" {
+		if err := app.LoadStyles(*cssPath); err != nil {
 			fmt.Fprintf(os.Stderr, "meltemi-game: load styles %s: %v\n", *cssPath, err)
 			os.Exit(1)
 		}
+	} else if err := app.LoadStyles(themePaths[ThemeLight]); err != nil {
 		fmt.Fprintf(os.Stderr, "meltemi-game: load embedded styles: %v (continuing unstyled)\n", err)
 	}
-
-	d := newGameUI(app, store)
+	// Closing the main window hides it to the tray; quitting happens
+	// explicitly through the menu or the tray.
+	app.SetLastWindowAction(ui.LastWindowKeepRunning)
 	if *smoke {
 		d.seed = 1 // deterministic event sequence for the script
 	}

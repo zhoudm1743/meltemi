@@ -147,7 +147,7 @@ func (d *gameUI) smokeBattleStep() {
 		return
 	}
 	if !d.game.InBattle() {
-		d.after(smokePollInterval, d.smokeSaveStep)
+		d.after(smokePollInterval, d.smokeSettingsStep)
 		return
 	}
 	if d.smokeRounds++; d.smokeRounds > smokeMaxRounds {
@@ -159,8 +159,9 @@ func (d *gameUI) smokeBattleStep() {
 	d.after(smokeBattlePace, d.smokeBattleStep)
 }
 
-// smokeSaveStep asserts the battle paid out, then clicks 存档.
-func (d *gameUI) smokeSaveStep() {
+// smokeSettingsStep opens the settings window, drives every settings
+// widget through the public setters and applies them, then saves.
+func (d *gameUI) smokeSettingsStep() {
 	if d.firstErr() != nil {
 		d.abort()
 		return
@@ -168,6 +169,48 @@ func (d *gameUI) smokeSaveStep() {
 	if d.game.Hero.Exp <= 0 && d.game.Hero.Gold == 50 && d.game.Hero.Level == 1 {
 		d.noteErr(fmt.Errorf("meltemi-game: smoke: hero made no progress after battle: %+v", d.game.Hero))
 		d.abort()
+		return
+	}
+	d.onOpenSettings()
+	if d.settingsWin == nil {
+		d.noteErr(errors.New("meltemi-game: smoke: settings window did not open"))
+		d.abort()
+		return
+	}
+	d.difficultyRadio.SetValue(DifficultyHard)
+	d.autoPotionCheck.SetValue(true)
+	d.thresholdSlider.SetValue(60)
+	d.themeSelect.SetValue("深色")
+	d.applySettings()
+	h := d.game.Hero
+	if h.Difficulty != DifficultyHard || !h.AutoPotion || h.PotionThreshold != 60 {
+		d.noteErr(fmt.Errorf("meltemi-game: smoke: settings not applied to hero: %+v", h))
+		d.abort()
+		return
+	}
+	if d.theme != ThemeDark {
+		d.noteErr(fmt.Errorf("meltemi-game: smoke: theme = %q after switching to 深色, want dark", d.theme))
+		d.abort()
+		return
+	}
+	d.settingsWin.Close()
+	d.after(smokePollInterval, d.smokeAwaitSettingsClosedStep)
+}
+
+// smokeAwaitSettingsClosedStep waits for the asynchronous close to release
+// the settings window handle, then saves.
+func (d *gameUI) smokeAwaitSettingsClosedStep() {
+	if d.firstErr() != nil {
+		d.abort()
+		return
+	}
+	if d.settingsWin != nil {
+		if d.smokeSettingsTries++; d.smokeSettingsTries > smokeMaxSaveTries {
+			d.noteErr(errors.New("meltemi-game: smoke: settings window did not release its handle on close"))
+			d.abort()
+			return
+		}
+		d.after(smokePollInterval, d.smokeAwaitSettingsClosedStep)
 		return
 	}
 	d.saveBtn.Click()
@@ -210,15 +253,27 @@ func (d *gameUI) smokeVerifyStep() {
 		d.abort()
 		return
 	}
+	if ch.Difficulty != DifficultyHard || !ch.AutoPotion || ch.PotionThreshold != 60 {
+		d.noteErr(fmt.Errorf("meltemi-game: smoke: settings not persisted: %+v", ch))
+		d.abort()
+		return
+	}
 	if len(d.logLines) == 0 {
 		d.noteErr(errors.New("meltemi-game: smoke: adventure log is empty"))
 		d.abort()
 		return
 	}
 
-	d.smokeStepsComplete = true
-	if d.statsWin != nil {
-		d.noteErr(d.statsWin.Close())
+	// The main window hides to the tray instead of quitting: the process
+	// must stay alive and the windows restorable.
+	d.mainWin.Hide()
+	if len(d.smokeApp.Windows()) == 0 {
+		d.noteErr(errors.New("meltemi-game: smoke: hiding the main window tore the app down"))
+		d.abort()
+		return
 	}
-	d.noteErr(d.mainWin.Close())
+	d.showWindows()
+
+	d.smokeStepsComplete = true
+	d.quitGame()
 }

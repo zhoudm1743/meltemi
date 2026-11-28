@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zhoudm1743/meltemi/ui"
 )
@@ -23,10 +24,15 @@ func (d *gameUI) openMainWindows() {
 // buildMainWidgets creates the scene header, the log view and the action
 // buttons; buildMainWindow adds the window around them. Tests drive the
 // widgets without an app.
+//
+// The log view is a disabled TextArea: Label renders a single line only, so
+// a multi-line log joined with "\n" would show nothing past the first line;
+// a disabled TextArea renders every line and scrolls, while staying
+// non-editable. The bound string is rewritten wholesale on every append.
 func (d *gameUI) buildMainWidgets() {
 	d.sceneLabel = ui.Label("").ID("scene")
-	d.logLabel = ui.Label("").ID("log")
-	d.logScroll = ui.Scroll(d.logLabel).ID("logScroll")
+	d.logView = ui.TextArea(&d.logText).ID("log")
+	d.logView.SetEnabled(false)
 
 	d.exploreBtn = ui.Button("探索").ID("explore").OnClick(d.onExplore)
 	d.attackBtn = ui.Button("攻击").ID("attack").OnClick(d.onAttack)
@@ -41,17 +47,36 @@ func (d *gameUI) buildMainWidgets() {
 
 // buildMainWindow composes the scene header, the scrolling adventure log
 // and the action buttons. Battle actions stay disabled until an encounter
-// starts.
+// starts. Closing the window hides it to the tray instead of quitting.
 func (d *gameUI) buildMainWindow() {
 	d.buildMainWidgets()
 	d.mainWin = d.app.Window(windowTitle).
 		Size(620, 520).
 		MinSize(520, 440).
+		Icon(d.icon).
+		CloseAction(ui.CloseHide).
 		OnClose(d.mainWindowOnClose).
+		MenuBar(
+			ui.Menu("文件",
+				ui.MenuItem("存档").Shortcut(ui.ModCtrl, 's').OnClick(d.onSave),
+				ui.MenuSeparator(),
+				ui.MenuItem("导出存档…").OnClick(d.onExportSave),
+				ui.MenuItem("导入存档…").OnClick(d.onImportSave),
+				ui.MenuSeparator(),
+				ui.MenuItem("退出").OnClick(d.quitGame),
+			),
+			ui.Menu("视图",
+				ui.MenuItem("属性窗口").OnClick(d.onOpenStats),
+				ui.MenuItem("设置…").OnClick(d.onOpenSettings),
+			),
+			ui.Menu("帮助",
+				ui.MenuItem("关于…").OnClick(d.showAbout),
+			),
+		).
 		Content(
 			ui.Column(
 				d.sceneLabel,
-				d.logScroll,
+				d.logView,
 				ui.Row(d.exploreBtn, d.attackBtn, d.skillBtn, d.fleeBtn).Gap(8),
 				ui.Row(d.potionBtn, d.restBtn, d.saveBtn, d.statsBtn).Gap(8),
 				d.saveStatus,
@@ -60,7 +85,8 @@ func (d *gameUI) buildMainWindow() {
 }
 
 // appendLog adds lines to the adventure log, trims it to maxLogLines and
-// pins the scroll viewport to the newest entry.
+// pins the view to the newest entry: the caret moves to the end, which the
+// TextArea keeps visible.
 func (d *gameUI) appendLog(lines ...string) {
 	if len(lines) == 0 {
 		return
@@ -69,8 +95,10 @@ func (d *gameUI) appendLog(lines ...string) {
 	if len(d.logLines) > maxLogLines {
 		d.logLines = d.logLines[len(d.logLines)-maxLogLines:]
 	}
-	d.logLabel.SetText(strings.Join(d.logLines, "\n"))
-	d.logScroll.SetOffset(0, 1e9)
+	d.logText = strings.Join(d.logLines, "\n")
+	d.logView.SetValue(d.logText)
+	end := utf8.RuneCountInString(d.logText)
+	d.logView.SetSelection(end, end)
 }
 
 // refreshAfterAction is the single funnel for every game action: log the
@@ -80,6 +108,44 @@ func (d *gameUI) refreshAfterAction(lines []string) {
 	d.refreshScene()
 	d.updateBattleUI()
 	d.refreshStats()
+	if d.game.Died {
+		fee := d.game.DeathFee
+		d.game.Died = false
+		d.game.DeathFee = 0
+		d.showDeathModal(fee)
+	}
+}
+
+// showAbout presents the about modal from the 帮助 menu.
+func (d *gameUI) showAbout() {
+	var m *ui.ModalWidget
+	ok := ui.Button("确定").OnClick(func() { m.Close() })
+	m = ui.Modal(ui.Column(
+		ui.Label("Meltemi 勇者传").ID("aboutTitle"),
+		ui.Label("用 Meltemi 组件全家桶写的文字 RPG 演示："),
+		ui.Label("Tabs · RadioGroup · Checkbox · Slider · Select"),
+		ui.Label("MenuBar · Modal · Tray · FileDialog · ProgressBar"),
+		ui.Label("存档：gorm + SQLite · 导出/导入 JSON"),
+		ok,
+	).Gap(8).Padding(16))
+	if err := d.mainWin.ShowModal(m); err != nil {
+		d.appendLog(fmt.Sprintf("无法显示关于框：%v", err))
+	}
+}
+
+// showDeathModal presents the death notice after the hero is revived.
+func (d *gameUI) showDeathModal(fee int) {
+	var m *ui.ModalWidget
+	ok := ui.Button("重新出发").OnClick(func() { m.Close() })
+	m = ui.Modal(ui.Column(
+		ui.Label("你倒下了……").ID("aboutTitle"),
+		ui.Label(fmt.Sprintf("被好心人抬回新手村，医药费 %d 金币。", fee)),
+		ui.Label("生命与魔法已恢复，继续加油！"),
+		ok,
+	).Gap(8).Padding(16))
+	if err := d.mainWin.ShowModal(m); err != nil {
+		d.appendLog(fmt.Sprintf("无法显示死亡提示：%v", err))
+	}
 }
 
 // refreshScene updates the main window's scene header.
@@ -137,9 +203,12 @@ func (d *gameUI) saveAsync(done func(error)) {
 	})
 }
 
-// onOpenStats reopens the stats window after the user closed it.
+// onOpenStats reopens the stats window after the user closed it, or brings
+// the hidden one back.
 func (d *gameUI) onOpenStats() {
 	if d.statsWin != nil {
+		d.statsWin.Show()
+		d.refreshStats()
 		return
 	}
 	d.buildStatsWindow()
@@ -147,19 +216,22 @@ func (d *gameUI) onOpenStats() {
 	d.refreshStats()
 }
 
-// mainWindowOnClose is the final save: the hero row is written synchronously
-// (a single SQLite upsert) so quitting never loses progress, then the stats
-// window follows. Returning true lets the close proceed; the default
-// last-window-quit policy ends Run once both windows are gone.
+// mainWindowOnClose runs when the main window's close button is pressed.
+// The window hides to the tray (CloseHide) instead of quitting; the hero is
+// saved and the satellite windows hide with it. The explicit quit path is
+// 文件→退出 or the tray menu.
 func (d *gameUI) mainWindowOnClose() bool {
 	if d.game != nil && d.user != nil {
 		ch := characterFromHero(d.user.ID, d.game.Hero)
 		if err := d.store.SaveCharacter(&ch); err != nil {
-			fmt.Printf("meltemi-game: final save failed: %v\n", err)
+			fmt.Printf("meltemi-game: hide-time save failed: %v\n", err)
 		}
 	}
 	if d.statsWin != nil {
-		d.statsWin.Close()
+		d.statsWin.Hide()
+	}
+	if d.settingsWin != nil {
+		d.settingsWin.Hide()
 	}
 	return true
 }

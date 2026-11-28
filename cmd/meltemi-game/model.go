@@ -32,6 +32,12 @@ type Character struct {
 	Potions    int
 	StatPoints int
 	Scene      int
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+
+	Difficulty      string `gorm:"size:16"`
+	AutoPotion      bool
+	PotionThreshold int
+	Theme           string `gorm:"size:16"`
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

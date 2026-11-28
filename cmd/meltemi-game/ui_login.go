@@ -24,6 +24,7 @@ func (d *gameUI) buildLoginWindow() {
 	d.loginWin = d.app.Window(loginTitle).
 		Size(380, 260).
 		MinSize(340, 240).
+		Icon(d.icon).
 		Content(
 			ui.Column(
 				d.accountInput,
