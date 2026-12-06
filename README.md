@@ -16,7 +16,8 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - 链式 `App` / `Window` / `Component` API
 - `Column`、`Row`、`Stack`、`Scroll`、`Spacer`
 - `Label`、`Button`、`Input`、`Password`、`Checkbox`、`Image`、`TextArea`
-- `RadioGroup`、`Select`、`List`、`Slider`、`ProgressBar` 表单控件（`List` 为固定行高、按视口虚拟化的单选列表）
+- `RadioGroup`、`Select`、`Slider`、`ProgressBar` 表单控件
+- `List`、`Table`、`Tree` 数据组件：固定行高、按视口虚拟化的单选列表、只读字符串表格与树视图
 - `Tabs` 页签：非活动页保留状态，但不绘制、不命中、不参与 Tab 焦点
 - `Modal` 模态遮罩和 `Tooltip` 被动悬停提示，均复用窗口 Overlay
 - 多窗口、无边框窗口、窗口图标和生命周期配置
@@ -308,7 +309,7 @@ MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-ime --smoke
 - Grapheme 边界采用文档化子集，不是完整 UAX#29 实现。
 - 彩色 emoji 尚未实现，部分字符使用灰度字体或 notdef。
 - 不是完整 CSS、浏览器布局或富文本编辑器。
-- 新表单组件当前只支持字符串选项和数值绑定；`List` 提供固定行高的虚拟化单选列表，Table/Tree 与完整无障碍仍未提供。
+- 新表单组件当前只支持字符串选项和数值绑定；`List`/`Table`/`Tree` 提供固定行高的虚拟化视图（单选列表、只读字符串表格、展开/折叠树），列排序、单元格编辑和完整无障碍仍未提供。
 - `meltemi-widgets --smoke` 覆盖公开 API 的值更新、页签切换、Modal 开关和 Tooltip 内容/取消路径；Select 弹层与 Tooltip 悬停时序需要真实指针注入，由 `ui` 包内部测试覆盖，不据此声称视觉验证。
 - Video 多媒体组件尚未实现，属于独立后续路线：视频解码、音频同步、逐帧纹理上传、播放/暂停/定位/音量控制及可选硬件加速。本轮未引入或承诺 FFmpeg、音频、硬件加速后端。
 - 托盘图标的显示位置和点击行为依赖桌面宿主。

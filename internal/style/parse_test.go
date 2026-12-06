@@ -73,7 +73,7 @@ func TestParseSelectorsAndRules(t *testing.T) {
 	})
 
 	t.Run("component types", func(t *testing.T) {
-		for _, name := range []string{"Column", "Row", "Stack", "Scroll", "Spacer", "Label", "Button", "Input", "Password", "TextArea", "Checkbox", "List", "Image"} {
+		for _, name := range []string{"Column", "Row", "Stack", "Scroll", "Spacer", "Label", "Button", "Input", "Password", "TextArea", "Checkbox", "List", "Table", "Tree", "Image"} {
 			sheet := mustParse(t, name+" { color: red }")
 			got := sheet.Rules[0].Selectors[0]
 			if want := testSelector(TypeSelector, name, StateNone); !reflect.DeepEqual(got, want) {

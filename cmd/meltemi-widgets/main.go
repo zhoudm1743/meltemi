@@ -1,5 +1,5 @@
 // Command meltemi-widgets is the public-API showcase for the expanded widget
-// set: RadioGroup, Select, List, Slider, ProgressBar, Tabs, Modal and Tooltip
+// set: RadioGroup, Select, List, Table, Tree, Slider, ProgressBar, Tabs, Modal and Tooltip
 // composed alongside the existing Label, Button, Input and Checkbox. The
 // window keeps every new control live-bound to the demo model: changing a
 // radio, select, slider or checkbox updates the bound value, the status line
@@ -95,6 +95,9 @@ type demo struct {
 	priorityGroup    *ui.RadioGroupWidget
 	themeSelect      *ui.SelectWidget
 	choiceList       *ui.ListWidget
+	table            *ui.TableWidget
+	tree             *ui.TreeWidget
+	treeRoot         *ui.TreeNode
 	volumeSlider     *ui.SliderWidget
 	progress         *ui.ProgressBarWidget
 	qualitySlider    *ui.SliderWidget
@@ -160,6 +163,30 @@ func (d *demo) initModels() {
 		d.setStatus(fmt.Sprintf("choice = %s", value))
 	})
 
+	d.table = ui.Table(
+		[]string{"Name", "Value", "Note"},
+		[][]string{
+			{"alpha", "1", "first"},
+			{"beta", "2", "second"},
+			{"gamma", "3", "third"},
+		},
+	).OnSelect(func(row int) {
+		d.setStatus(fmt.Sprintf("table row = %d", row))
+	})
+
+	d.treeRoot = ui.NewTreeNode("root",
+		ui.NewTreeNode("src",
+			ui.NewTreeNode("main.go"),
+			ui.NewTreeNode("list.go"),
+		),
+		ui.NewTreeNode("README.md"),
+	)
+	d.tree = ui.Tree(d.treeRoot).OnSelect(func(node *ui.TreeNode) {
+		if node != nil {
+			d.setStatus("tree = " + node.Text)
+		}
+	})
+
 	d.progress = ui.ProgressBar(d.volume)
 	d.volumeSlider = ui.Slider(&d.volume).Range(0, 100).Step(1).OnChange(func(value float64) {
 		d.progress.SetValue(value)
@@ -208,6 +235,10 @@ func (d *demo) initModels() {
 		ui.Label("Quality"),
 		d.qualitySlider,
 		d.autoSaveCheckbox,
+		ui.Label("Table"),
+		d.table,
+		ui.Label("Tree"),
+		d.tree,
 		ui.Label("This page was inactive at startup; its values survive tab switches."),
 	).Gap(10)
 	overlayPage := ui.Column(

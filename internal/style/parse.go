@@ -24,6 +24,8 @@ var componentTypes = map[string]bool{
 	"Slider":      true,
 	"ProgressBar": true,
 	"List":        true,
+	"Table":       true,
+	"Tree":        true,
 	"Tabs":        true,
 	"Modal":       true,
 	"Tooltip":     true,
@@ -34,7 +36,7 @@ var componentTypes = map[string]bool{
 
 // supportedComponentTypes lists the selectable component type names in
 // declaration order for parser error messages.
-const supportedComponentTypes = "Main, Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, RadioGroup, Select, Slider, ProgressBar, List, Tabs, Modal, Tooltip, Image, MenuBar, MenuItem"
+const supportedComponentTypes = "Main, Column, Row, Stack, Scroll, Spacer, Label, Button, Input, Password, TextArea, Checkbox, RadioGroup, Select, Slider, ProgressBar, List, Table, Tree, Tabs, Modal, Tooltip, Image, MenuBar, MenuItem"
 
 var statesByName = map[string]State{
 	"hover":    StateHover,

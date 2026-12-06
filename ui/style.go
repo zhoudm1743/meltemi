@@ -525,6 +525,94 @@ func (l *ListWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolve
 	l.drawWithStyle(ctx, listComponentStyle(l, resolved))
 }
 
+// tableComponentStyle resolves the box and palette of a table. The header
+// strip always draws in the theme's button background; the stylesheet
+// background fills the body, the selection color fills the selected row,
+// and width/height override the natural size (the full row stack plus the
+// fixed header).
+func tableComponentStyle(table *TableWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = defaultTheme.inputBackground
+	s.text = defaultTheme.buttonText
+	if !table.enabled {
+		s.background = defaultTheme.inputDisabledBackground
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	s.borderColor = defaultTheme.inputBorder
+	s.borderWidth = inputBorderWidth
+	s.selection = defaultTheme.inputSelection
+	s.width = tableNaturalWidth
+	s.height = tableHeaderHeight
+	s = s.merge(resolved)
+	if _, ok := styleDimension(resolved.Values, "width"); !ok {
+		total := 0.0
+		for i := range table.headers {
+			if i < len(table.widths) && table.widths[i] > 0 {
+				total += table.widths[i]
+			} else {
+				total += tableDefaultColumnWidth
+			}
+		}
+		s.width = max(tableNaturalWidth, total) + 2*s.borderWidth + s.padding.horizontal()
+	}
+	if _, ok := styleDimension(resolved.Values, "height"); !ok {
+		s.height = tableHeaderHeight + table.rowsHeight() + 2*s.borderWidth + s.padding.vertical()
+	}
+	return s
+}
+
+// treeComponentStyle resolves the box and palette of a tree. The
+// stylesheet background fills the box, the selection color fills the
+// selected row and width/height override the natural size (the full
+// visible row stack).
+func treeComponentStyle(tree *TreeWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = defaultTheme.inputBackground
+	s.text = defaultTheme.buttonText
+	if !tree.enabled {
+		s.background = defaultTheme.inputDisabledBackground
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	s.borderColor = defaultTheme.inputBorder
+	s.borderWidth = inputBorderWidth
+	s.selection = defaultTheme.inputSelection
+	s.width = treeNaturalWidth
+	s.height = treeRowHeight
+	s = s.merge(resolved)
+	if _, ok := styleDimension(resolved.Values, "width"); !ok {
+		widest := 0.0
+		for _, row := range tree.flat {
+			if bitmap := tree.block(row.node).rasterize(); bitmap.Width != 0 {
+				width := float64(row.depth)*treeIndent + treeDisclosureWidth + float64(bitmap.Width)
+				widest = max(widest, width)
+			}
+		}
+		s.width = max(treeNaturalWidth, widest+s.padding.horizontal())
+	}
+	if _, ok := styleDimension(resolved.Values, "height"); !ok {
+		s.height = max(treeRowHeight, float64(len(tree.flat))*treeRowHeight) + 2*s.borderWidth + s.padding.vertical()
+	}
+	return s
+}
+
+func (t *TableWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	s := tableComponentStyle(t, resolved)
+	return clampSize(s.clampedSize(), constraints)
+}
+
+func (t *TableWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	t.drawWithStyle(ctx, tableComponentStyle(t, resolved))
+}
+
+func (t *TreeWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	s := treeComponentStyle(t, resolved)
+	return clampSize(s.clampedSize(), constraints)
+}
+
+func (t *TreeWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	t.drawWithStyle(ctx, treeComponentStyle(t, resolved))
+}
+
 func selectPopupComponentStyle(popup *selectPopupWidget, resolved internalstyle.Resolved) componentStyle {
 	s := defaultComponentStyle()
 	s.background = color(1, 1, 1)
