@@ -148,6 +148,8 @@ type Window struct {
 	shown     bool
 	handler   driver.Handler
 	destroyed bool
+	cursor    driver.CursorShape
+	cursorSet bool
 }
 
 // Show marks the window visible.
@@ -169,6 +171,23 @@ func (w *Window) Size() driver.Size { return w.size }
 
 // SetHandler installs the window's event handler.
 func (w *Window) SetHandler(h driver.Handler) { w.handler = h }
+
+// SetCursor records the requested pointer shape; the UI test harness reads
+// it back through Cursor.
+func (w *Window) SetCursor(shape driver.CursorShape) {
+	w.backend.mu.Lock()
+	defer w.backend.mu.Unlock()
+	w.cursor = shape
+	w.cursorSet = true
+}
+
+// Cursor returns the last pointer shape requested for the window and
+// whether SetCursor was called at all.
+func (w *Window) Cursor() (driver.CursorShape, bool) {
+	w.backend.mu.Lock()
+	defer w.backend.mu.Unlock()
+	return w.cursor, w.cursorSet
+}
 
 // SetTitle updates the fake window title unless it has been destroyed.
 func (w *Window) SetTitle(title string) {

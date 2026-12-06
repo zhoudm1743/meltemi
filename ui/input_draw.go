@@ -243,7 +243,7 @@ func (i *InputWidget) drawWithStyle(ctx *drawContext, style componentStyle) {
 			Y:      content.Y,
 			Width:  1,
 			Height: content.Height,
-		}, style.text)
+		}, style.caret())
 	}
 	ctx.ClearClip()
 

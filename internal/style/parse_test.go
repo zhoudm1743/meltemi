@@ -24,14 +24,14 @@ func TestMenuStyleSelectors(t *testing.T) {
 		source string
 		want   Selector
 	}{
-		{"MenuBar { color: red; opacity: 0.5 }", Selector{Kind: TypeSelector, Name: "MenuBar"}},
-		{"MenuItem:hover { color: red }", Selector{Kind: TypeSelector, Name: "MenuItem", State: StateHover}},
-		{"MenuItem:pressed { color: red }", Selector{Kind: TypeSelector, Name: "MenuItem", State: StatePressed}},
-		{"MenuItem:disabled { color: red }", Selector{Kind: TypeSelector, Name: "MenuItem", State: StateDisabled}},
-		{"MenuItem:checked { color: red }", Selector{Kind: TypeSelector, Name: "MenuItem", State: StateChecked}},
+		{"MenuBar { color: red; opacity: 0.5 }", testSelector(TypeSelector, "MenuBar", StateNone)},
+		{"MenuItem:hover { color: red }", testSelector(TypeSelector, "MenuItem", StateHover)},
+		{"MenuItem:pressed { color: red }", testSelector(TypeSelector, "MenuItem", StatePressed)},
+		{"MenuItem:disabled { color: red }", testSelector(TypeSelector, "MenuItem", StateDisabled)},
+		{"MenuItem:checked { color: red }", testSelector(TypeSelector, "MenuItem", StateChecked)},
 	} {
 		sheet := mustParse(t, tc.source)
-		if got := sheet.Rules[0].Selector; got != tc.want {
+		if got := sheet.Rules[0].Selectors[0]; !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("selector %q = %+v, want %+v", tc.source, got, tc.want)
 		}
 	}
@@ -45,23 +45,23 @@ func TestParseSelectorsAndRules(t *testing.T) {
 
 		want := []Rule{
 			{
-				Selector: Selector{Kind: TypeSelector, Name: "Button"},
-				Line:     1,
+				Selectors: []Selector{testSelector(TypeSelector, "Button", StateNone)},
+				Line:      1,
 				Properties: []Property{
 					{Name: "color", Value: "red", Line: 1, Column: 10},
 					{Name: "background-color", Value: "#fff", Line: 1, Column: 22},
 				},
 			},
 			{
-				Selector: Selector{Kind: IDSelector, Name: "go"},
-				Line:     2,
+				Selectors: []Selector{testSelector(IDSelector, "go", StateNone)},
+				Line:      2,
 				Properties: []Property{
 					{Name: "width", Value: "10px", Line: 2, Column: 7},
 				},
 			},
 			{
-				Selector: Selector{Kind: ClassSelector, Name: "item"},
-				Line:     3,
+				Selectors: []Selector{testSelector(ClassSelector, "item", StateNone)},
+				Line:      3,
 				Properties: []Property{
 					{Name: "padding", Value: "1px 2px", Line: 3, Column: 9},
 				},
@@ -75,8 +75,8 @@ func TestParseSelectorsAndRules(t *testing.T) {
 	t.Run("component types", func(t *testing.T) {
 		for _, name := range []string{"Column", "Row", "Stack", "Scroll", "Spacer", "Label", "Button", "Input", "Password", "TextArea", "Checkbox", "Image"} {
 			sheet := mustParse(t, name+" { color: red }")
-			got := sheet.Rules[0].Selector
-			if want := (Selector{Kind: TypeSelector, Name: name}); got != want {
+			got := sheet.Rules[0].Selectors[0]
+			if want := testSelector(TypeSelector, name, StateNone); !reflect.DeepEqual(got, want) {
 				t.Errorf("selector for %q = %+v, want %+v", name, got, want)
 			}
 		}
@@ -87,23 +87,23 @@ func TestParseSelectorsAndRules(t *testing.T) {
 			sel  string
 			want Selector
 		}{
-			{"Button:hover", Selector{Kind: TypeSelector, Name: "Button", State: StateHover}},
-			{"Button:focus", Selector{Kind: TypeSelector, Name: "Button", State: StateFocus}},
-			{"Button:disabled", Selector{Kind: TypeSelector, Name: "Button", State: StateDisabled}},
-			{"TextArea:checked", Selector{Kind: TypeSelector, Name: "TextArea", State: StateChecked}},
-			{"Button:pressed", Selector{Kind: TypeSelector, Name: "Button", State: StatePressed}},
-			{".field:hover", Selector{Kind: ClassSelector, Name: "field", State: StateHover}},
-			{"#login:focus", Selector{Kind: IDSelector, Name: "login", State: StateFocus}},
-			{".primary-button2", Selector{Kind: ClassSelector, Name: "primary-button2"}},
-			{"#user_name", Selector{Kind: IDSelector, Name: "user_name"}},
-			{".-lead", Selector{Kind: ClassSelector, Name: "-lead"}},
-			{"#_private", Selector{Kind: IDSelector, Name: "_private"}},
-			{"#a1", Selector{Kind: IDSelector, Name: "a1"}},
-			{".lead-", Selector{Kind: ClassSelector, Name: "lead-"}},
+			{"Button:hover", testSelector(TypeSelector, "Button", StateHover)},
+			{"Button:focus", testSelector(TypeSelector, "Button", StateFocus)},
+			{"Button:disabled", testSelector(TypeSelector, "Button", StateDisabled)},
+			{"TextArea:checked", testSelector(TypeSelector, "TextArea", StateChecked)},
+			{"Button:pressed", testSelector(TypeSelector, "Button", StatePressed)},
+			{".field:hover", testSelector(ClassSelector, "field", StateHover)},
+			{"#login:focus", testSelector(IDSelector, "login", StateFocus)},
+			{".primary-button2", testSelector(ClassSelector, "primary-button2", StateNone)},
+			{"#user_name", testSelector(IDSelector, "user_name", StateNone)},
+			{".-lead", testSelector(ClassSelector, "-lead", StateNone)},
+			{"#_private", testSelector(IDSelector, "_private", StateNone)},
+			{"#a1", testSelector(IDSelector, "a1", StateNone)},
+			{".lead-", testSelector(ClassSelector, "lead-", StateNone)},
 		}
 		for _, tc := range cases {
 			sheet := mustParse(t, tc.sel+" { color: red }")
-			if got := sheet.Rules[0].Selector; got != tc.want {
+			if got := sheet.Rules[0].Selectors[0]; !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("selector %q = %+v, want %+v", tc.sel, got, tc.want)
 			}
 		}
@@ -133,6 +133,77 @@ func TestParseSelectorsAndRules(t *testing.T) {
 			t.Errorf("unexpected properties: %#v", props)
 		}
 	})
+}
+
+func TestParseGroupedSelectors(t *testing.T) {
+	sheet := mustParse(t, `Button, .primary, #login:hover { color: red }`)
+	rule := sheet.Rules[0]
+	want := []Selector{
+		testSelector(TypeSelector, "Button", StateNone),
+		testSelector(ClassSelector, "primary", StateNone),
+		testSelector(IDSelector, "login", StateHover),
+	}
+	if len(rule.Selectors) != len(want) {
+		t.Fatalf("grouped selectors = %+v, want %+v", rule.Selectors, want)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(rule.Selectors[i], want[i]) {
+			t.Errorf("selector %d = %+v, want %+v", i, rule.Selectors[i], want[i])
+		}
+	}
+}
+
+func TestParseCompoundAndCombinatorSelectors(t *testing.T) {
+	sheet := mustParse(t, `
+Button.primary:hover { color: red }
+Column > Button { color: blue }
+MenuBar MenuItem Label { color: green }
+`)
+	compound := sheet.Rules[0].Selectors[0]
+	wantCompound := Selector{Compounds: []CompoundSelector{{
+		Simples: []SimpleSelector{
+			{Kind: TypeSelector, Name: "Button"},
+			{Kind: ClassSelector, Name: "primary"},
+		},
+		State: StateHover,
+	}}}
+	if !reflect.DeepEqual(compound, wantCompound) {
+		t.Errorf("compound selector = %+v, want %+v", compound, wantCompound)
+	}
+
+	child := sheet.Rules[1].Selectors[0]
+	wantChild := Selector{
+		Compounds:   []CompoundSelector{testSelector(TypeSelector, "Column", StateNone).Compounds[0], testSelector(TypeSelector, "Button", StateNone).Compounds[0]},
+		Combinators: []Combinator{Child},
+	}
+	if !reflect.DeepEqual(child, wantChild) {
+		t.Errorf("child selector = %+v, want %+v", child, wantChild)
+	}
+
+	descendant := sheet.Rules[2].Selectors[0]
+	if len(descendant.Compounds) != 3 || len(descendant.Combinators) != 2 {
+		t.Fatalf("descendant selector = %+v, want three compounds", descendant)
+	}
+	for i, combinator := range descendant.Combinators {
+		if combinator != Descendant {
+			t.Errorf("combinator %d = %v, want descendant", i, combinator)
+		}
+	}
+}
+
+func TestParseSelectorErrors(t *testing.T) {
+	for _, src := range []string{
+		"Button + Label { color: red }",
+		"Button ~ Label { color: red }",
+		"#a#b { color: red }",
+		"Button:hover:focus { color: red }",
+		"Button ..x { color: red }",
+		"Button > { color: red }",
+	} {
+		if _, err := Parse(strings.NewReader(src)); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", src)
+		}
+	}
 }
 
 func TestParseValuesAndBorder(t *testing.T) {
@@ -207,10 +278,6 @@ func TestParseRejectsUnsupportedSyntax(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"descendant", "Button Label { color: red }", "single"},
-		{"compound", "Button.primary { color: red }", "single"},
-		{"child combinator", "Button > Label { color: red }", "combinator"},
-		{"group", "Button, Label { color: red }", "group"},
 		{"universal", "* { color: red }", "universal"},
 		{"pseudo element", "Button::before { color: red }", "pseudo-elements"},
 		{"two states", "Button:hover:focus { color: red }", "one state"},
@@ -225,9 +292,11 @@ func TestParseRejectsUnsupportedSyntax(t *testing.T) {
 		{"escaped font string trailing ident", `Button { font-family: 'A\'B' junk }`, "single"},
 		{"unterminated escaped font string", `Button { font-family: "A\" }`, "unterminated"},
 		{"margin-left-color", "Button { margin-left-color: 4px }", "unsupported property"},
+		{"sibling combinator", "Button + Label { color: red }", "sibling"},
+		{"general sibling combinator", "Button ~ Label { color: red }", "sibling"},
 		{"media query", "@media (min-width: 100px) { Button { color: red } }", "@media"},
 		{"important", "Button { color: red !important }", "important"},
-		{"bad border style", "Button { border: 1px dashed red }", "solid"},
+		{"bad border style", "Button { border: 1px wavy red }", "unsupported border style"},
 		{"bad color", "Button { color: banana }", "banana"},
 		{"bad padding count", "Button { padding: 1px 2px 3px 4px 5px }", "padding"},
 		{"empty value", "Button { color: }", "value"},
@@ -362,7 +431,7 @@ func TestOpacityAcceptsCSSNumbers(t *testing.T) {
 }
 
 func TestOpacityRejectsInvalidValues(t *testing.T) {
-	for _, value := range []string{"-0.01", "1.01", "2", "1e1", "NaN", "Inf", "+Inf", "-Inf", "50%", "0.5px", "solid", "1e-1x", "1e", "1e+", "++0.5", "--0.5", "0x1", "1_0", ".", "1."} {
+	for _, value := range []string{"-0.01", "1.01", "2", "1e1", "NaN", "Inf", "+Inf", "-Inf", "0.5px", "solid", "1e-1x", "1e", "1e+", "++0.5", "--0.5", "0x1", "1_0", ".", "1."} {
 		t.Run(value, func(t *testing.T) {
 			_, err := Parse(strings.NewReader("Button { opacity: " + value + " }"))
 			if err == nil {
@@ -380,4 +449,12 @@ func TestOpacityRejectsInvalidValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testSelector builds a one-compound selector for the parser tests.
+func testSelector(kind SelectorKind, name string, state State) Selector {
+	return Selector{Compounds: []CompoundSelector{{
+		Simples: []SimpleSelector{{Kind: kind, Name: name}},
+		State:   state,
+	}}}
 }

@@ -51,13 +51,23 @@ func TestParseColor(t *testing.T) {
 		{"#abcde", Color{}, false},
 		{"#abcdefg", Color{}, false},
 		{"#ggg", Color{}, false},
-		{"grey", Color{}, false},
-		{"orange", Color{}, false},
+		{"grey", Color{0x80, 0x80, 0x80, 0xff}, true},
+		{"orange", Color{0xff, 0xa5, 0x00, 0xff}, true},
+		{"rebeccapurple", Color{0x66, 0x33, 0x99, 0xff}, true},
+		{"#abcd", Color{0xaa, 0xbb, 0xcc, 0xdd}, true},
+		{"hsl(120, 100%, 50%)", Color{0, 0xff, 0, 0xff}, true},
+		{"hsl(0 100% 50%)", Color{0xff, 0, 0, 0xff}, true},
+		{"hsl(240deg 100% 50%)", Color{0, 0, 0xff, 0xff}, true},
+		{"hsl(210, 50%, 40%)", Color{0x33, 0x66, 0x99, 0xff}, true},
+		{"hsla(120, 100%, 50%, 0.5)", Color{0, 0xff, 0, 0x80}, true},
+		{"hsl(120 100% 50% / 50%)", Color{0, 0xff, 0, 0x80}, true},
+		{"rgb(255 0 0)", Color{0xff, 0, 0, 0xff}, true},
+		{"rgb(255 0 0 / 0.5)", Color{0xff, 0, 0, 0x80}, true},
+		{"rgba(1, 2, 3)", Color{1, 2, 3, 0xff}, true},
+		{"rgb(1, 2, 3, 0.5)", Color{1, 2, 3, 0x80}, true},
 		{"red blue", Color{}, false},
 		{"rgb()", Color{}, false},
 		{"rgb(1, 2)", Color{}, false},
-		{"rgb(1, 2, 3, 4)", Color{}, false},
-		{"rgba(1, 2, 3)", Color{}, false},
 		{"rgb(256, 0, 0)", Color{}, false},
 		{"rgb(-1, 0, 0)", Color{}, false},
 		{"rgb(1.5, 0, 0)", Color{}, false},
@@ -65,6 +75,9 @@ func TestParseColor(t *testing.T) {
 		{"rgba(1, 2, 3, 1.5)", Color{}, false},
 		{"rgba(1, 2, 3, -0.5)", Color{}, false},
 		{"rgba(1, 2, 3, 101%)", Color{}, false},
+		{"hsl(120, 100, 50%)", Color{}, false},
+		{"hsl(120, 100%, 50)", Color{}, false},
+		{"hsl(120%, 100%, 50%)", Color{}, false},
 		{"rgb(1, 2, 3", Color{}, false},
 		{"rgb 1, 2, 3)", Color{}, false},
 	}
@@ -128,10 +141,12 @@ func TestParseBorder(t *testing.T) {
 		in   string
 		want Border
 	}{
-		{"1px solid red", Border{Width: Dimension{1}, Color: Color{0xff, 0, 0, 0xff}}},
-		{"0 solid #fff", Border{Width: Dimension{0}, Color: Color{0xff, 0xff, 0xff, 0xff}}},
-		{"2px SOLID #aabbccdd", Border{Width: Dimension{2}, Color: Color{0xaa, 0xbb, 0xcc, 0xdd}}},
-		{"1.5px solid transparent", Border{Width: Dimension{1.5}, Color: Color{0, 0, 0, 0}}},
+		{"1px solid red", Border{Width: Dimension{1}, Color: Color{0xff, 0, 0, 0xff}, Style: "solid"}},
+		{"1px dashed red", Border{Width: Dimension{1}, Color: Color{0xff, 0, 0, 0xff}, Style: "dashed"}},
+		{"2px dotted #aabbccdd", Border{Width: Dimension{2}, Color: Color{0xaa, 0xbb, 0xcc, 0xdd}, Style: "dotted"}},
+		{"0 solid #fff", Border{Width: Dimension{0}, Color: Color{0xff, 0xff, 0xff, 0xff}, Style: "solid"}},
+		{"2px SOLID #aabbccdd", Border{Width: Dimension{2}, Color: Color{0xaa, 0xbb, 0xcc, 0xdd}, Style: "solid"}},
+		{"1.5px solid transparent", Border{Width: Dimension{1.5}, Color: Color{0, 0, 0, 0}, Style: "solid"}},
 	}
 	for _, tc := range ok {
 		got, err := ParseBorder(tc.in)
@@ -147,7 +162,7 @@ func TestParseBorder(t *testing.T) {
 	bad := []string{
 		"",
 		"solid red",
-		"1px dashed red",
+		"1px none red",
 		"1px solid",
 		"1px solid red blue",
 		"thick solid red",
@@ -220,6 +235,84 @@ func TestStylePaddingMarginShorthandResetsLonghands(t *testing.T) {
 	})
 }
 
+func TestParseCursorAndBorderStyle(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"default", "default"},
+		{"Pointer", "pointer"},
+		{" text ", "text"},
+		{"crosshair", "crosshair"},
+	} {
+		got, err := ParseCursor(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("ParseCursor(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
+	}
+	for _, in := range []string{"grab", "wait", "", "hand"} {
+		if got, err := ParseCursor(in); err == nil {
+			t.Errorf("ParseCursor(%q) = %q, want error", in, got)
+		}
+	}
+	for _, tc := range []struct {
+		in   string
+		want string
+	}{
+		{"solid", "solid"},
+		{"NONE", "none"},
+		{"dashed", "dashed"},
+		{"Dotted", "dotted"},
+	} {
+		got, err := ParseBorderStyle(tc.in)
+		if err != nil || got != tc.want {
+			t.Errorf("ParseBorderStyle(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
+	}
+	if got, err := ParseBorderStyle("wavy"); err == nil {
+		t.Errorf("ParseBorderStyle(wavy) = %q, want error", got)
+	}
+}
+
+func TestParseBorderNone(t *testing.T) {
+	sheet := mustParse(t, "Button { border: none }")
+	if got := sheet.Rules[0].Properties[0].Value; got != "none" {
+		t.Errorf("border none stored as %q", got)
+	}
+	border, err := ParseBorder("NONE")
+	if err != nil || border.Width.Value != 0 || border.Color.A != 0 {
+		t.Errorf("ParseBorder(none) = %+v, %v; want zero width and transparent", border, err)
+	}
+}
+
+func TestParseCaretColorAndCursor(t *testing.T) {
+	for _, tc := range []struct {
+		decl  string
+		value string
+	}{
+		{"caret-color: auto", "auto"},
+		{"caret-color: #ff0000", "#ff0000"},
+		{"caret-color: rgb(1, 2, 3)", "rgb(1, 2, 3)"},
+		{"cursor: pointer", "pointer"},
+		{"border-style: none", "none"},
+		{"border-style: solid", "solid"},
+	} {
+		sheet := mustParse(t, "Input { "+tc.decl+" }")
+		if got := sheet.Rules[0].Properties[0].Value; got != tc.value {
+			t.Errorf("%q stored as %q, want %q", tc.decl, got, tc.value)
+		}
+	}
+	for _, decl := range []string{
+		"caret-color: banana",
+		"cursor: grab",
+		"border-style: wavy",
+	} {
+		if _, err := Parse(strings.NewReader("Input { " + decl + " }")); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", decl)
+		}
+	}
+}
+
 func TestParseTextAlignment(t *testing.T) {
 	cases := []struct {
 		in   string
@@ -274,6 +367,61 @@ func TestParseTextDecoration(t *testing.T) {
 	}
 }
 
+func TestParseFontFamilyList(t *testing.T) {
+	for _, tc := range []struct {
+		decl  string
+		value string
+	}{
+		{`font-family: "Source Han", sans-serif`, "Source Han, sans-serif"},
+		{`font-family: A, "B C", GoRegular`, "A, B C, GoRegular"},
+		{"font-family: Hei", "Hei"},
+	} {
+		sheet := mustParse(t, "Button { "+tc.decl+" }")
+		if got := sheet.Rules[0].Properties[0].Value; got != tc.value {
+			t.Errorf("%q stored as %q, want %q", tc.decl, got, tc.value)
+		}
+	}
+	for _, decl := range []string{
+		`font-family: "A", `,
+		`font-family: A, `,
+		`font-family: A,, B`,
+		`font-family: A "B"`,
+	} {
+		if _, err := Parse(strings.NewReader("Button { " + decl + " }")); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", decl)
+		}
+	}
+}
+
+func TestParseFontWeightAndStyle(t *testing.T) {
+	for _, tc := range []struct {
+		decl  string
+		value string
+	}{
+		{"font-weight: normal", "normal"},
+		{"font-weight: bold", "bold"},
+		{"font-weight: 700", "700"},
+		{"font-style: normal", "normal"},
+		{"font-style: italic", "italic"},
+		{"font-style: oblique", "oblique"},
+	} {
+		sheet := mustParse(t, "Label { "+tc.decl+" }")
+		if got := sheet.Rules[0].Properties[0].Value; got != tc.value {
+			t.Errorf("%q stored as %q, want %q", tc.decl, got, tc.value)
+		}
+	}
+	for _, decl := range []string{
+		"font-weight: 450",
+		"font-weight: heavy",
+		"font-weight: 1000",
+		"font-style: slanted",
+	} {
+		if _, err := Parse(strings.NewReader("Label { " + decl + " }")); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", decl)
+		}
+	}
+}
+
 func TestParseLineHeightDeclaration(t *testing.T) {
 	for _, tc := range []struct {
 		decl  string
@@ -282,6 +430,8 @@ func TestParseLineHeightDeclaration(t *testing.T) {
 		{"line-height: 24px", "24px"},
 		{"line-height: normal", "normal"},
 		{"line-height: 1.5px", "1.5px"},
+		{"line-height: 1.5", "1.5"},
+		{"line-height: 2", "2"},
 	} {
 		sheet := mustParse(t, "TextArea { "+tc.decl+" }")
 		props := sheet.Rules[0].Properties
@@ -290,7 +440,6 @@ func TestParseLineHeightDeclaration(t *testing.T) {
 		}
 	}
 	for _, decl := range []string{
-		"line-height: 1.5",
 		"line-height: 150%",
 		"line-height: auto",
 		"line-height: -2px",

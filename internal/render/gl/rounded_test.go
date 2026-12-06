@@ -81,3 +81,41 @@ func TestRoundedBorderRingGeometry(t *testing.T) {
 		}
 	}
 }
+
+func TestStyledBorderDashesAndDots(t *testing.T) {
+	bounds := render.Rect{X: 0, Y: 0, Width: 200, Height: 40}
+	color := render.Color{R: 0.2, G: 0.4, B: 0.6, A: 1}
+	solid := roundedBorderVertices(bounds, color, 0, 2)
+	if len(solid) == 0 {
+		t.Fatal("solid border produced no vertices")
+	}
+	for _, tc := range []struct {
+		name  string
+		style render.BorderStyle
+	}{
+		{"dashed", render.BorderDashed},
+		{"dotted", render.BorderDotted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vertices := styledBorderVertices(bounds, color, 0, 2, tc.style)
+			if len(vertices) == 0 {
+				t.Fatalf("%s border produced no vertices", tc.name)
+			}
+			if len(vertices)%18 != 0 {
+				t.Fatalf("%s mesh length = %d, want complete triangles", tc.name, len(vertices))
+			}
+			for vertex := 0; vertex < len(vertices); vertex += 6 {
+				x, y := float64(vertices[vertex]), float64(vertices[vertex+1])
+				if x < -0.5 || x > 200.5 || y < -0.5 || y > 40.5 {
+					t.Errorf("%s vertex %d outside border bounds: (%v,%v)", tc.name, vertex/6, x, y)
+				}
+			}
+		})
+	}
+	// Dotted has a shorter on-length than dashed, so it emits more pieces.
+	dashed := len(styledBorderVertices(bounds, color, 0, 2, render.BorderDashed))
+	dotted := len(styledBorderVertices(bounds, color, 0, 2, render.BorderDotted))
+	if dotted <= dashed {
+		t.Errorf("dotted vertices = %d, want more than dashed %d", dotted, dashed)
+	}
+}

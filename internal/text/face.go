@@ -154,6 +154,134 @@ type Face struct {
 	// order records face creation order (base first) so Close can release
 	// in reverse.
 	order []font.Face
+
+	// syntheticBold and syntheticItalic request mask-level approximations
+	// of weights and slants the font data does not provide. They are set
+	// before the face is measured and applied by Rasterize, RasterizeScaled
+	// and Layout.
+	syntheticBold   bool
+	syntheticItalic bool
+}
+
+// SetSyntheticBold makes Rasterize, RasterizeScaled and Layout embolden the
+// coverage mask, approximating a bold weight for fonts that ship no bold
+// face. The advance and caret offsets are unchanged: the ink grows by one
+// pixel on each side instead of re-spacing the line. Call it before the
+// face is measured; like every other Face method it is not safe for
+// concurrent use.
+func (f *Face) SetSyntheticBold(bold bool) {
+	if f != nil {
+		f.syntheticBold = bold
+	}
+}
+
+// SetSyntheticItalic makes Rasterize, RasterizeScaled and Layout shear the
+// coverage mask rightward, approximating an oblique style. The advance and
+// caret offsets stay unchanged, like synthetic bold.
+func (f *Face) SetSyntheticItalic(italic bool) {
+	if f != nil {
+		f.syntheticItalic = italic
+	}
+}
+
+// synthesize applies the requested synthetic approximations to a finished
+// bitmap. scaleX and scaleY are the rasterization scales that produced the
+// mask, used to keep the logical geometry in logical pixels.
+func (f *Face) synthesize(bitmap Bitmap, scaleX, scaleY float64) Bitmap {
+	if f == nil {
+		return bitmap
+	}
+	if f.syntheticBold {
+		bitmap = boldenBitmap(bitmap, scaleX, scaleY)
+	}
+	if f.syntheticItalic {
+		bitmap = slantBitmap(bitmap, scaleX, scaleY)
+	}
+	return bitmap
+}
+
+// boldenBitmap dilates the coverage mask by one pixel in every direction,
+// approximating a bold stroke. The canvas grows by one pixel on each side;
+// the glyph rects shift with it.
+func boldenBitmap(bitmap Bitmap, scaleX, scaleY float64) Bitmap {
+	if bitmap.Width <= 0 || bitmap.Height <= 0 || len(bitmap.Alpha) == 0 {
+		return bitmap
+	}
+	width, height := bitmap.Width+2, bitmap.Height+2
+	alpha := make([]byte, width*height)
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			var max byte
+			for dy := -1; dy <= 1; dy++ {
+				sy := y + dy - 1
+				if sy < 0 || sy >= bitmap.Height {
+					continue
+				}
+				row := sy * bitmap.Stride
+				for dx := -1; dx <= 1; dx++ {
+					sx := x + dx - 1
+					if sx < 0 || sx >= bitmap.Width {
+						continue
+					}
+					if v := bitmap.Alpha[row+sx]; v > max {
+						max = v
+					}
+				}
+			}
+			alpha[y*width+x] = max
+		}
+	}
+	bitmap.OriginX++
+	bitmap.Width, bitmap.Height, bitmap.Stride = width, height, width
+	bitmap.Alpha = alpha
+	for i := range bitmap.Glyphs {
+		bitmap.Glyphs[i].X++
+		bitmap.Glyphs[i].Y++
+	}
+	return rescaleLogical(bitmap, scaleX, scaleY)
+}
+
+// syntheticItalicShear is the horizontal run per vertical pixel of the
+// synthetic oblique, about 12 degrees.
+const syntheticItalicShear = 0.21
+
+// slantBitmap shears the coverage mask rightward, row by row, approximating
+// an oblique style. The canvas widens by the shear over its height; the
+// baseline row keeps its position so the pen origin does not move.
+func slantBitmap(bitmap Bitmap, scaleX, scaleY float64) Bitmap {
+	if bitmap.Width <= 0 || bitmap.Height <= 0 || len(bitmap.Alpha) == 0 {
+		return bitmap
+	}
+	shift := int(math.Round(syntheticItalicShear * float64(bitmap.Height-1)))
+	if shift <= 0 {
+		return bitmap
+	}
+	width := bitmap.Width + shift
+	alpha := make([]byte, width*bitmap.Height)
+	for y := 0; y < bitmap.Height; y++ {
+		rowShift := int(math.Round(syntheticItalicShear * float64(bitmap.Height-1-y)))
+		copy(alpha[y*width+rowShift:y*width+rowShift+bitmap.Width],
+			bitmap.Alpha[y*bitmap.Stride:y*bitmap.Stride+bitmap.Width])
+	}
+	bitmap.Width, bitmap.Stride = width, width
+	bitmap.Alpha = alpha
+	for i := range bitmap.Glyphs {
+		glyph := &bitmap.Glyphs[i]
+		if glyph.Height <= 0 {
+			continue
+		}
+		glyph.X += int(math.Round(syntheticItalicShear * float64(bitmap.Height-1-glyph.Y)))
+	}
+	return rescaleLogical(bitmap, scaleX, scaleY)
+}
+
+// rescaleLogical refreshes the logical draw geometry after the physical
+// mask changed.
+func rescaleLogical(bitmap Bitmap, scaleX, scaleY float64) Bitmap {
+	bitmap.LogicalWidth = float64(bitmap.Width) / scaleX
+	bitmap.LogicalHeight = float64(bitmap.Height) / scaleY
+	bitmap.LogicalOriginX = float64(bitmap.OriginX) / scaleX
+	return bitmap
 }
 
 // NewFace parses font data (TTF/OTF) and returns a Face rasterizing at the
@@ -241,9 +369,16 @@ func (f *Face) Layout(value string) (LineLayout, error) {
 		return LineLayout{}, errors.New("text: layout on a closed or nil face")
 	}
 	if f.hb != nil {
-		return f.hb.layout(value, 1, 1)
+		layout, err := f.hb.layout(value, 1, 1)
+		if err != nil {
+			return LineLayout{}, err
+		}
+		layout.Bitmap = f.synthesize(layout.Bitmap, 1, 1)
+		return layout, nil
 	}
-	return f.legacyLayout(value), nil
+	layout := f.legacyLayout(value)
+	layout.Bitmap = f.synthesize(layout.Bitmap, 1, 1)
+	return layout, nil
 }
 
 // Rasterize draws one line of text into a coverage bitmap. An empty string
@@ -271,9 +406,9 @@ func (f *Face) Rasterize(value string) (Bitmap, error) {
 		if err != nil {
 			return Bitmap{}, err
 		}
-		return layout.Bitmap, nil
+		return f.synthesize(layout.Bitmap, 1, 1), nil
 	}
-	return rasterize(f.face, f.legacyPick(f.face, f.size), value, 1, 1, 1), nil
+	return f.synthesize(rasterize(f.face, f.legacyPick(f.face, f.size), value, 1, 1, 1), 1, 1), nil
 }
 
 // RasterizeScaled draws one line of text at a physical resolution of scaleX
@@ -306,13 +441,13 @@ func (f *Face) RasterizeScaled(value string, scaleX, scaleY float64) (Bitmap, er
 		if err != nil {
 			return Bitmap{}, err
 		}
-		return layout.Bitmap, nil
+		return f.synthesize(layout.Bitmap, scaleX, scaleY), nil
 	}
 	physical, err := f.scaledFace(scaleY)
 	if err != nil {
 		return Bitmap{}, err
 	}
-	return rasterize(physical, f.legacyPick(physical, f.size*scaleY), value, scaleX/scaleY, scaleX, scaleY), nil
+	return f.synthesize(rasterize(physical, f.legacyPick(physical, f.size*scaleY), value, scaleX/scaleY, scaleX, scaleY), scaleX, scaleY), nil
 }
 
 // scaledFace returns the cached physical face for the given vertical scale,

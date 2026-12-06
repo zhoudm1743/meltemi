@@ -93,6 +93,10 @@ func (r *overlayRecordingRenderer) DrawRoundedBorder(bounds render.Rect, color r
 	r.fakePainter.DrawRoundedBorder(bounds, color, radius, width)
 }
 
+func (r *overlayRecordingRenderer) DrawRoundedBorderStyled(bounds render.Rect, color render.Color, radius, width float64, style render.BorderStyle) {
+	r.fakePainter.DrawRoundedBorderStyled(bounds, color, radius, width, style)
+}
+
 func (r *overlayRecordingRenderer) DrawText(value string, at driver.Point, color render.Color, face *text.Face) error {
 	return r.fakePainter.DrawText(value, at, color, face)
 }

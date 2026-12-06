@@ -15,6 +15,18 @@ type Rect struct {
 	X, Y, Width, Height float64
 }
 
+// BorderStyle selects how a border ring is stroked along its contour.
+type BorderStyle uint8
+
+const (
+	// BorderSolid strokes the whole ring (the theme default).
+	BorderSolid BorderStyle = iota
+	// BorderDashed paints dashes separated by gaps.
+	BorderDashed
+	// BorderDotted paints short square dots separated by gaps.
+	BorderDotted
+)
+
 // Image is an immutable, tightly packed, non-premultiplied RGBA bitmap.
 // Its pointer identity is also the texture-cache key used by a renderer.
 type Image struct {

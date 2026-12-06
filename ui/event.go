@@ -477,6 +477,54 @@ func boundsContain(b render.Rect, p driver.Point) bool {
 		p.Y >= b.Y && p.Y < b.Y+b.Height
 }
 
+// componentAt resolves p to the deepest bounded component in the subtree,
+// containers included: unlike hitTestComponent it does not require a
+// pointer target, because non-interactive elements such as Labels must
+// still report their stylesheet pointer shape. A container returns itself
+// when the point misses every child (its padding and gap areas), and a
+// Stack consults children in reverse paint order so the topmost layer wins.
+func componentAt(c component, p driver.Point) component {
+	if bounds, ok := c.(boundsReporter); ok && !boundsContain(bounds.arrangedBounds(), p) {
+		return nil
+	}
+	if container, ok := c.(childContainer); ok {
+		children := container.childComponents()
+		if _, stacked := c.(*StackLayout); stacked {
+			for i := len(children) - 1; i >= 0; i-- {
+				if hit := componentAt(children[i], p); hit != nil {
+					return hit
+				}
+			}
+			return c
+		}
+		for _, child := range children {
+			if hit := componentAt(child, p); hit != nil {
+				return hit
+			}
+		}
+	}
+	return c
+}
+
+// cursorAt maps the stylesheet cursor declaration of the component under p
+// to a driver pointer shape. The declaration inherits through the tree, so
+// the deepest component's resolved values already carry ancestor defaults.
+func cursorAt(c component, p driver.Point) driver.CursorShape {
+	hit := componentAt(c, p)
+	if hit == nil {
+		return driver.CursorDefault
+	}
+	switch componentStyleValues(hit)["cursor"] {
+	case "pointer":
+		return driver.CursorPointer
+	case "text":
+		return driver.CursorText
+	case "crosshair":
+		return driver.CursorCrosshair
+	}
+	return driver.CursorDefault
+}
+
 // scrollConsumersAt returns the scroll consumers whose arranged bounds
 // contain p, ordered innermost first: children are consulted before their
 // container, so the deepest viewport under the cursor gets the wheel and

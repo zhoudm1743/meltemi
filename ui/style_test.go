@@ -13,16 +13,17 @@ import (
 )
 
 type stylePaintOp struct {
-	kind    string
-	rect    render.Rect
-	radius  float64
-	width   float64
-	at      driver.Point
-	text    string
-	color   render.Color
-	face    *text.Face
-	image   *render.Image
-	opacity float64
+	kind        string
+	rect        render.Rect
+	radius      float64
+	width       float64
+	at          driver.Point
+	text        string
+	color       render.Color
+	face        *text.Face
+	image       *render.Image
+	opacity     float64
+	borderStyle render.BorderStyle
 }
 
 type stylePainter struct {
@@ -41,6 +42,10 @@ func (p *stylePainter) DrawRoundedRect(rect render.Rect, color render.Color, rad
 
 func (p *stylePainter) DrawRoundedBorder(rect render.Rect, color render.Color, radius, width float64) {
 	p.ops = append(p.ops, stylePaintOp{kind: "border", rect: rect, radius: radius, width: width, color: color})
+}
+
+func (p *stylePainter) DrawRoundedBorderStyled(rect render.Rect, color render.Color, radius, width float64, style render.BorderStyle) {
+	p.ops = append(p.ops, stylePaintOp{kind: "border", rect: rect, radius: radius, width: width, color: color, borderStyle: style})
 }
 
 func (p *stylePainter) DrawText(value string, at driver.Point, color render.Color, face *text.Face) error {
@@ -73,9 +78,16 @@ func (p *fakePainter) DrawRoundedBorder(rect render.Rect, color render.Color, ra
 	p.ops = append(p.ops, paintOp{kind: "border", rect: rect, color: color})
 }
 
+func (p *fakePainter) DrawRoundedBorderStyled(rect render.Rect, color render.Color, radius, width float64, style render.BorderStyle) {
+	p.ops = append(p.ops, paintOp{kind: "border", rect: rect, color: color})
+}
+
 func (r *uiTestRenderer) DrawRoundedRect(render.Rect, render.Color, float64) {}
 
 func (r *uiTestRenderer) DrawRoundedBorder(render.Rect, render.Color, float64, float64) {}
+
+func (r *uiTestRenderer) DrawRoundedBorderStyled(render.Rect, render.Color, float64, float64, render.BorderStyle) {
+}
 
 func resolved(values map[string]string) internalstyle.Resolved {
 	return internalstyle.Resolved{Values: values}
@@ -784,6 +796,18 @@ func TestComponentStyleTextAreaLineHeight(t *testing.T) {
 	area.measureStyled(Constraints{}, resolved(map[string]string{"line-height": "normal"}))
 	if got := area.textMetrics().lineHeight; got != natural {
 		t.Errorf("line-height normal = %v, want natural %v", got, natural)
+	}
+
+	// A unitless line-height multiplies the resolved font size: 2 × 10px.
+	area.measureStyled(Constraints{}, resolved(map[string]string{"line-height": "2", "font-size": "10px"}))
+	if got := area.textMetrics().lineHeight; got != 20 {
+		t.Errorf("line-height 2 at font-size 10px = %v, want 20", got)
+	}
+
+	// Without a declared font size the multiplier uses the default 18px.
+	area.measureStyled(Constraints{}, resolved(map[string]string{"line-height": "1.5"}))
+	if got := area.textMetrics().lineHeight; got != 1.5*defaultFontSize {
+		t.Errorf("line-height 1.5 = %v, want %v", got, 1.5*defaultFontSize)
 	}
 }
 

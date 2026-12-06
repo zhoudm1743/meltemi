@@ -2,6 +2,8 @@ package ui
 
 import (
 	"math"
+	"strconv"
+	"strings"
 
 	"github.com/zhoudm1743/meltemi/internal/driver"
 	"github.com/zhoudm1743/meltemi/internal/render"
@@ -28,17 +30,25 @@ type textAreaMetrics struct {
 }
 
 // styledLineHeight reads the resolved line-height declaration: 0 means the
-// face-derived natural height is used.
+// face-derived natural height is used. A unitless value multiplies the
+// resolved (or default) font size the way CSS does.
 func styledLineHeight(values map[string]string) float64 {
 	raw := values["line-height"]
 	if raw == "" || raw == "normal" {
 		return 0
 	}
-	height, err := internalstyle.ParseDimension(raw)
-	if err != nil {
+	if height, err := internalstyle.ParseDimension(raw); err == nil {
+		return height.Value
+	}
+	multiplier, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || multiplier <= 0 {
 		return 0
 	}
-	return height.Value
+	fontSize := defaultFontSize
+	if size, err := internalstyle.ParseDimension(values["font-size"]); err == nil {
+		fontSize = size.Value
+	}
+	return multiplier * fontSize
 }
 
 // textMetrics shapes every line once through Face.Layout, deriving each
@@ -345,7 +355,7 @@ func (t *TextAreaWidget) drawWithStyle(ctx *drawContext, style componentStyle) {
 		}
 	}
 	if t.focused && t.enabled {
-		ctx.DrawRect(t.caretRectWithStyle(style), style.text)
+		ctx.DrawRect(t.caretRectWithStyle(style), style.caret())
 	}
 	ctx.ClearClip()
 

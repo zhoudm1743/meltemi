@@ -733,6 +733,37 @@ func (w *Window) redraw() error {
 	return first
 }
 
+// updateCursor resolves the pointer shape under p. An open overlay layer
+// wins over the base tree exactly like event routing: the topmost
+// non-passive layer containing the point answers, otherwise the root.
+func (w *Window) updateCursor(p driver.Point) {
+	var shape driver.CursorShape
+	found := false
+	for i := len(w.overlays) - 1; i >= 0 && !found; i-- {
+		layer := w.overlays[i]
+		if layer.passive || !boundsContain(layer.bounds, p) {
+			continue
+		}
+		shape = cursorAt(layer.root, p)
+		found = true
+	}
+	if !found && w.root != nil {
+		shape = cursorAt(w.root, p)
+	}
+	w.setCursor(shape)
+}
+
+// setCursor applies a pointer shape when the backend supports it; windows
+// without the CursorWindow extension simply keep their native cursor.
+func (w *Window) setCursor(shape driver.CursorShape) {
+	if w.target == nil {
+		return
+	}
+	if cursorWindow, ok := w.target.(driver.CursorWindow); ok {
+		cursorWindow.SetCursor(shape)
+	}
+}
+
 func (w *Window) handleEvent(event driver.Event) {
 	if w.app.stopping || w.target == nil || !w.visible {
 		return
@@ -766,6 +797,15 @@ func (w *Window) handleEvent(event driver.Event) {
 	default:
 		if w.router == nil {
 			return
+		}
+		// Pointer events refresh the native pointer shape from the deepest
+		// component's stylesheet cursor declaration; leaving the window
+		// resets it to the platform arrow.
+		switch event.Kind {
+		case driver.EventMouseMove, driver.EventMouseButton:
+			w.updateCursor(event.Position)
+		case driver.EventCursorLeave:
+			w.setCursor(driver.CursorDefault)
 		}
 		tooltipRedraw := w.observeTooltipPointer(event)
 		handled, redraw, routed := w.routeOverlayEvent(event)

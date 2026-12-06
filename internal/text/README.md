@@ -12,6 +12,7 @@
 - 双向文本采用简化的 strong-run 模型（`Direction` LTR/RTL），不是完整 UAX#9 实现。
 - 字素边界为文档化子集，不是完整 UAX#29。
 - 彩色 emoji 未支持，部分字符落在灰度字体或 notdef。
+- `font-weight`/`font-style` 在没有对应字体文件时用掩膜级合成近似：粗体对覆盖位图做 1px 膨胀，斜体按行错切（`SetSyntheticBold`/`SetSyntheticItalic`）；字距与前移不变，编辑光标位置仍按原始 advance 计算。
 - Windows 通过 `font_windows.go` 枚举系统字体做回退；其他平台见 `font_other.go`。
 
 已验证的支持矩阵与证据等级见 [doc/兼容性.md](../../doc/兼容性.md)。

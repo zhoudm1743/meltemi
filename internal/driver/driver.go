@@ -57,6 +57,28 @@ type FrameWindow interface {
 	IsMaximized() bool
 }
 
+// CursorShape selects a standard pointer shape for a window.
+type CursorShape uint8
+
+const (
+	// CursorDefault is the platform arrow.
+	CursorDefault CursorShape = iota
+	// CursorPointer is the pointing hand for clickable elements.
+	CursorPointer
+	// CursorText is the I-beam for editable text.
+	CursorText
+	// CursorCrosshair is the precision crosshair.
+	CursorCrosshair
+)
+
+// CursorWindow is a Window whose pointer shape can be changed, mirroring
+// how FrameWindow and Clipboard stay optional extensions of Window. Like
+// every other window method it follows the UI-thread contract.
+type CursorWindow interface {
+	Window
+	SetCursor(CursorShape)
+}
+
 // Backend creates and drives native windows and their event loop.
 type Backend interface {
 	Init() error

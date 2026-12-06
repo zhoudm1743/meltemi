@@ -1,7 +1,9 @@
 // Package style implements a small CSS subset used to theme Meltemi widgets.
-// A sheet is a list of rules; each rule has a single type, class or id
-// selector with one optional state and a fixed set of declarations.
-// Anything outside the subset is rejected with a source location.
+// A sheet is a list of rules; each rule carries one or more complex
+// selectors and a fixed set of declarations. Compound selectors combine a
+// type, classes and an id on one element; descendant (whitespace) and child
+// ('>') combinators match ancestor chains. Anything outside the subset is
+// rejected with a source location.
 package style
 
 import (
@@ -9,7 +11,8 @@ import (
 	"strings"
 )
 
-// SelectorKind identifies which part of a component a selector matches.
+// SelectorKind identifies which part of a component a simple selector
+// matches.
 type SelectorKind uint8
 
 const (
@@ -28,15 +31,136 @@ const (
 	StateDisabled
 	StateChecked
 	StatePressed
+	StateEnabled
 )
 
-// Selector is one simple selector: a single type, class or id plus an
-// optional state. Compound, descendant and grouped selectors are not
-// supported.
+// SimpleSelector is one type, class or id test inside a compound selector.
+type SimpleSelector struct {
+	Kind SelectorKind
+	Name string
+}
+
+// CompoundSelector matches one element: an optional type, at most one id,
+// any number of classes, and an optional state. An empty compound never
+// matches; the parser only produces compounds with at least one part.
+type CompoundSelector struct {
+	Simples []SimpleSelector
+	State   State
+}
+
+// Combinator joins two compounds in a complex selector.
+type Combinator uint8
+
+const (
+	// Descendant matches when the right compound is anywhere below the
+	// left one.
+	Descendant Combinator = iota
+	// Child matches when the right compound is a direct child of the left
+	// one.
+	Child
+)
+
+// Selector is a complex selector: compounds joined left to right, where
+// Combinators[i] joins Compounds[i] and Compounds[i+1]. The rightmost
+// compound is the subject the declarations apply to.
 type Selector struct {
-	Kind  SelectorKind
-	Name  string
-	State State
+	Compounds   []CompoundSelector
+	Combinators []Combinator
+}
+
+// Specificity is the CSS specificity triple: id count, class/state count,
+// type count, compared lexicographically.
+type Specificity [3]int
+
+// compare returns -1, 0 or 1 ordering s before, equal to, or after other.
+func (s Specificity) compare(other Specificity) int {
+	for i := range s {
+		switch {
+		case s[i] < other[i]:
+			return -1
+		case s[i] > other[i]:
+			return 1
+		}
+	}
+	return 0
+}
+
+// Specificity sums the compounds of the selector the way CSS does: ids,
+// classes plus pseudo-classes (states), then types.
+func (sel Selector) Specificity() Specificity {
+	var spec Specificity
+	for _, compound := range sel.Compounds {
+		if compound.State != StateNone {
+			spec[1]++
+		}
+		for _, simple := range compound.Simples {
+			switch simple.Kind {
+			case IDSelector:
+				spec[0]++
+			case ClassSelector:
+				spec[1]++
+			case TypeSelector:
+				spec[2]++
+			}
+		}
+	}
+	return spec
+}
+
+// Match reports whether the selector matches subject, given its ancestors
+// ordered root first (the parent last).
+func (sel Selector) Match(subject Meta, ancestors []Meta) bool {
+	return sel.matchAt(len(sel.Compounds)-1, subject, ancestors)
+}
+
+// matchAt matches compound index against subject and, when the compound is
+// not the leftmost, walks the ancestors leftward according to the
+// combinator, backtracking through descendant chains.
+func (sel Selector) matchAt(index int, subject Meta, ancestors []Meta) bool {
+	if !matchCompound(sel.Compounds[index], subject) {
+		return false
+	}
+	if index == 0 {
+		return true
+	}
+	switch sel.Combinators[index-1] {
+	case Child:
+		if len(ancestors) == 0 {
+			return false
+		}
+		return sel.matchAt(index-1, ancestors[len(ancestors)-1], ancestors[:len(ancestors)-1])
+	default:
+		for i := len(ancestors) - 1; i >= 0; i-- {
+			if sel.matchAt(index-1, ancestors[i], ancestors[:i]) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// matchCompound reports whether meta satisfies every part of the compound.
+func matchCompound(compound CompoundSelector, meta Meta) bool {
+	if compound.State != StateNone && !stateActive(compound.State, meta) {
+		return false
+	}
+	for _, simple := range compound.Simples {
+		switch simple.Kind {
+		case TypeSelector:
+			if meta.Type != simple.Name {
+				return false
+			}
+		case ClassSelector:
+			if !hasClassToken(meta.Class, simple.Name) {
+				return false
+			}
+		case IDSelector:
+			if meta.ID == "" || meta.ID != simple.Name {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Property is a single declaration with its source location. Line and
@@ -48,15 +172,18 @@ type Property struct {
 	Column int
 }
 
-// Rule is one selector block. Properties keep declaration order.
+// Rule is one selector list block. Grouped selectors (comma separated)
+// share one set of declarations; the rule matches at the highest
+// specificity among its matching selectors. Properties keep declaration
+// order.
 type Rule struct {
-	Selector   Selector
+	Selectors  []Selector
 	Properties []Property
 	Line       int
 }
 
 // Sheet is a parsed style sheet. Rules keep document order so that later
-// rules override earlier ones at the same priority.
+// rules override earlier ones at the same specificity.
 type Sheet struct {
 	Rules []Rule
 }

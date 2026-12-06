@@ -193,7 +193,7 @@ func TestMainParsesAsComponentType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse Main rules: %v", err)
 	}
-	if got := sheet.Rules[0].Selector.Name; got != "Main" {
+	if got := sheet.Rules[0].Selectors[0].Compounds[0].Simples[0].Name; got != "Main" {
 		t.Errorf("selector name = %q, want Main", got)
 	}
 }

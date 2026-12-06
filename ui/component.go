@@ -66,6 +66,7 @@ type painter interface {
 	DrawRect(rect render.Rect, color render.Color)
 	DrawRoundedRect(rect render.Rect, color render.Color, radius float64)
 	DrawRoundedBorder(rect render.Rect, color render.Color, radius, width float64)
+	DrawRoundedBorderStyled(rect render.Rect, color render.Color, radius, width float64, style render.BorderStyle)
 	DrawText(value string, at driver.Point, color render.Color, face *text.Face) error
 	DrawImage(source *render.Image, destination render.Rect, opacity float64) error
 	SetClip(render.Rect)
@@ -138,6 +139,12 @@ func (ctx *drawContext) DrawRoundedRect(rect render.Rect, color render.Color, ra
 func (ctx *drawContext) DrawRoundedBorder(rect render.Rect, color render.Color, radius, width float64) {
 	if ctx.painter != nil && width > 0 {
 		ctx.painter.DrawRoundedBorder(rect, ctx.withOpacity(color), radius, width)
+	}
+}
+
+func (ctx *drawContext) DrawRoundedBorderStyled(rect render.Rect, color render.Color, radius, width float64, style render.BorderStyle) {
+	if ctx.painter != nil && width > 0 {
+		ctx.painter.DrawRoundedBorderStyled(rect, ctx.withOpacity(color), radius, width, style)
 	}
 }
 

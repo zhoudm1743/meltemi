@@ -70,16 +70,16 @@ Button:hover { color: #222222; }
 		})
 	}
 
-	t.Run("class beats type+state", func(t *testing.T) {
-		// Minimal sheet: with Hover active both rules match, so a
-		// broken type+state > class ranking would wrongly win here.
+	t.Run("type+state specificity beats class", func(t *testing.T) {
+		// Real CSS specificity: Button:hover is (0,1,1), .primary is
+		// (0,1,0), so the type+state rule wins.
 		sheet := mustParse(t, `
 Button:hover { color: #111111; }
 .primary { color: #222222; }
 `)
 		got := sheet.Resolve(Meta{Type: "Button", Class: "primary", Hover: true}, Resolved{})
-		if v := got.Values["color"]; v != "#222222" {
-			t.Errorf("color = %q, want %q (class beats type+state)", v, "#222222")
+		if v := got.Values["color"]; v != "#111111" {
+			t.Errorf("color = %q, want %q (type+state specificity beats class)", v, "#111111")
 		}
 	})
 
@@ -184,6 +184,161 @@ Button { border: 2px solid #222222; }
 		// lower-level shorthand still applies through values["border"].
 		assertValues(t, got, map[string]string{"border": "2px solid #222222", "border-color": "#111111"})
 	})
+}
+
+func TestStyleRealSpecificity(t *testing.T) {
+	sheet := mustParse(t, `
+Button { color: #111111 }
+Button.primary { color: #222222 }
+#go { color: #333333 }
+`)
+	// Compound (0,1,1) beats the plain type rule.
+	got := sheet.Resolve(Meta{Type: "Button", Class: "primary"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#222222"})
+	// An id (1,0,0) outweighs any class-heavy compound.
+	got = sheet.Resolve(Meta{Type: "Button", Class: "primary", ID: "go"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#333333"})
+
+	// Equal specificity resolves by document order: the later rule wins.
+	sheet = mustParse(t, `
+Button.primary { color: #111111 }
+Button.secondary { color: #222222 }
+`)
+	got = sheet.Resolve(Meta{Type: "Button", Class: "primary secondary"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#222222"})
+}
+
+func TestStyleDescendantAndChildCombinators(t *testing.T) {
+	sheet := mustParse(t, `
+Column Button { color: #111111 }
+Row > Button { background: #222222 }
+`)
+
+	column := Meta{Type: "Column"}
+	row := Meta{Type: "Row"}
+	outer := Meta{Type: "Stack"}
+	button := Meta{Type: "Button"}
+
+	// Descendant matches through any depth; the child rule matches too
+	// because the Row is the direct parent in this chain.
+	got := sheet.ResolveChain([]Meta{column, row}, button, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#222222"})
+	// No Column ancestor: no descendant match, the child rule stays.
+	got = sheet.ResolveChain([]Meta{row}, button, Resolved{})
+	if _, ok := got.Values["color"]; ok {
+		t.Errorf("Button without a Column ancestor matched: %v", got.Values)
+	}
+	assertValues(t, got, map[string]string{"background": "#222222"})
+	// Child matches only the direct parent.
+	got = sheet.ResolveChain([]Meta{row, outer}, button, Resolved{})
+	if _, ok := got.Values["background"]; ok {
+		t.Errorf("Button two levels under Row matched the child combinator: %v", got.Values)
+	}
+	// Descendant backtracking: Column anywhere in the chain.
+	got = sheet.ResolveChain([]Meta{column, outer, row}, button, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#222222"})
+}
+
+func TestStyleAncestorStateAndCompoundDescendant(t *testing.T) {
+	sheet := mustParse(t, `
+Button:hover .hint { color: #111111 }
+Column.hero Label { font-size: 20px }
+`)
+	// The ancestor's state participates in the match.
+	got := sheet.ResolveChain([]Meta{{Type: "Button", Hover: true}}, Meta{Type: "Label", Class: "hint"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111"})
+	got = sheet.ResolveChain([]Meta{{Type: "Button"}}, Meta{Type: "Label", Class: "hint"}, Resolved{})
+	if _, ok := got.Values["color"]; ok {
+		t.Errorf("unhovered ancestor matched Button:hover: %v", got.Values)
+	}
+	// A compound ancestor selector matches its type and class together.
+	got = sheet.ResolveChain([]Meta{{Type: "Column", Class: "hero"}}, Meta{Type: "Label"}, Resolved{})
+	assertValues(t, got, map[string]string{"font-size": "20px"})
+	got = sheet.ResolveChain([]Meta{{Type: "Column"}}, Meta{Type: "Label"}, Resolved{})
+	if _, ok := got.Values["font-size"]; ok {
+		t.Errorf("Column without .hero matched Column.hero: %v", got.Values)
+	}
+}
+
+func TestStyleGroupedSelectorPriority(t *testing.T) {
+	// A grouped rule matches at the highest priority among its selectors:
+	// with the ID present the #login half wins over the type-level rule.
+	sheet := mustParse(t, `
+Button { color: #111111 }
+Button, #login { background: #222222 }
+Label { background: #333333 }
+`)
+	got := sheet.Resolve(Meta{Type: "Button", ID: "login"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#222222"})
+	// Without the ID only the Button half matches.
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#222222"})
+	// A Label still matches its own type rule, not the grouped one.
+	got = sheet.Resolve(Meta{Type: "Label"}, Resolved{})
+	assertValues(t, got, map[string]string{"background": "#333333"})
+}
+
+func TestStyleActiveAndEnabledStates(t *testing.T) {
+	sheet := mustParse(t, `
+Button:active { color: #111111 }
+Button:enabled { background: #222222 }
+`)
+	// :active is the CSS spelling of the pressed state; a pressed button is
+	// still enabled, so the :enabled rule applies alongside it.
+	got := sheet.Resolve(Meta{Type: "Button", Pressed: true}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#222222"})
+	// :enabled matches every non-disabled component.
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	assertValues(t, got, map[string]string{"background": "#222222"})
+	got = sheet.Resolve(Meta{Type: "Button", Disabled: true}, Resolved{})
+	if _, ok := got.Values["background"]; ok {
+		t.Errorf("disabled button matched :enabled: %v", got.Values)
+	}
+}
+
+func TestStyleFontWeightAndStyleInheritance(t *testing.T) {
+	parent := Resolved{Values: map[string]string{
+		"font-weight": "bold",
+		"font-style":  "italic",
+	}}
+	sheet := &Sheet{}
+	got := sheet.Resolve(Meta{Type: "Column"}, parent)
+	assertValues(t, got, map[string]string{"font-weight": "bold", "font-style": "italic"})
+}
+
+func TestStyleMultiClassMatching(t *testing.T) {
+	sheet := mustParse(t, `
+.a { color: #111111; }
+.b { font-size: 20px; }
+.c:hover { color: #222222; }
+`)
+	// A whitespace-separated class list matches every listed class.
+	got := sheet.Resolve(Meta{Type: "Button", Class: "a b"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "font-size": "20px"})
+
+	// State selectors still work on any token.
+	got = sheet.Resolve(Meta{Type: "Button", Class: "a b c", Hover: true}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#222222", "font-size": "20px"})
+
+	// Unknown and empty class lists match nothing.
+	got = sheet.Resolve(Meta{Type: "Button", Class: "d"}, Resolved{})
+	if len(got.Values) != 0 {
+		t.Errorf("unknown class resolved %v, want nothing", got.Values)
+	}
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	if len(got.Values) != 0 {
+		t.Errorf("empty class resolved %v, want nothing", got.Values)
+	}
+}
+
+func TestStyleCursorAndCaretInheritance(t *testing.T) {
+	parent := Resolved{Values: map[string]string{
+		"cursor":      "pointer",
+		"caret-color": "#ff0000",
+	}}
+	sheet := &Sheet{}
+	got := sheet.Resolve(Meta{Type: "Column"}, parent)
+	assertValues(t, got, map[string]string{"cursor": "pointer", "caret-color": "#ff0000"})
 }
 
 func TestStyleLaterRuleWinsAtSamePriority(t *testing.T) {

@@ -41,6 +41,8 @@ var statesByName = map[string]State{
 	"disabled": StateDisabled,
 	"checked":  StateChecked,
 	"pressed":  StatePressed,
+	"active":   StatePressed, // CSS :active means the component is being pressed
+	"enabled":  StateEnabled,
 }
 
 // Parse reads the supported CSS subset from r and returns the parsed
@@ -157,19 +159,30 @@ func (p *parser) skipComment() error {
 
 func (p *parser) parseRule() (Rule, error) {
 	startLine := p.line
-	sel, err := p.parseSelector()
-	if err != nil {
-		return Rule{}, err
-	}
-	if err := p.skipSpaceComments(); err != nil {
-		return Rule{}, err
-	}
-	if r, ok := p.peek(); !ok || r != '{' {
-		return Rule{}, p.errorf(p.line, p.col, "expected '{' after selector")
+	rule := Rule{Line: startLine}
+	for {
+		sel, err := p.parseSelector()
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.Selectors = append(rule.Selectors, sel)
+		if err := p.skipSpaceComments(); err != nil {
+			return Rule{}, err
+		}
+		r, ok := p.peek()
+		if ok && r == ',' {
+			p.advance()
+			if err := p.skipSpaceComments(); err != nil {
+				return Rule{}, err
+			}
+			continue
+		}
+		if !ok || r != '{' {
+			return Rule{}, p.errorf(p.line, p.col, "expected '{' after selector")
+		}
+		break
 	}
 	p.advance()
-
-	rule := Rule{Selector: sel, Line: startLine}
 	for {
 		if err := p.skipSpaceComments(); err != nil {
 			return Rule{}, err
@@ -194,77 +207,155 @@ func (p *parser) parseRule() (Rule, error) {
 	}
 }
 
+// parseSelector parses one complex selector: compounds joined by
+// descendant (whitespace) or child ('>') combinators. It stops at '{' or
+// ',' which the caller consumes.
 func (p *parser) parseSelector() (Selector, error) {
+	first, err := p.parseCompound()
+	if err != nil {
+		return Selector{}, err
+	}
+	sel := Selector{Compounds: []CompoundSelector{first}}
+	for {
+		spaced, err := p.skipSpaces()
+		if err != nil {
+			return Selector{}, err
+		}
+		r, ok := p.peek()
+		if !ok || r == '{' || r == ',' {
+			return sel, nil
+		}
+		var combinator Combinator
+		switch {
+		case r == '>':
+			p.advance()
+			if err := p.skipSpaceComments(); err != nil {
+				return Selector{}, err
+			}
+			combinator = Child
+		case r == '+' || r == '~':
+			return Selector{}, p.errorf(p.line, p.col, "sibling combinators (+ and ~) are not supported")
+		case spaced:
+			combinator = Descendant
+		default:
+			return Selector{}, p.errorf(p.line, p.col, "unexpected %q after selector", string(r))
+		}
+		next, err := p.parseCompound()
+		if err != nil {
+			return Selector{}, err
+		}
+		sel.Compounds = append(sel.Compounds, next)
+		sel.Combinators = append(sel.Combinators, combinator)
+	}
+}
+
+// parseCompound parses one compound selector: an optional type, then any
+// number of '#id', '.class' and ':state' parts. At most one type and one
+// id are allowed; a state may appear once.
+func (p *parser) parseCompound() (CompoundSelector, error) {
 	startLine, startCol := p.line, p.col
 	r, ok := p.peek()
 	if !ok {
-		return Selector{}, p.errorf(startLine, startCol, "expected selector")
+		return CompoundSelector{}, p.errorf(startLine, startCol, "expected selector")
 	}
-	var sel Selector
+	var compound CompoundSelector
 	switch {
 	case r == '@':
 		p.advance()
 		name, _ := p.readIdent()
-		return Selector{}, p.errorf(startLine, startCol, "at-rules are not supported (found \"@%s\")", name)
+		return CompoundSelector{}, p.errorf(startLine, startCol, "at-rules are not supported (found \"@%s\")", name)
 	case r == '*':
-		return Selector{}, p.errorf(startLine, startCol, "the universal selector '*' is not supported")
-	case r == '.':
-		p.advance()
-		name, ok := p.readName()
-		if !ok {
-			return Selector{}, p.errorf(startLine, startCol, "expected class name after '.'")
-		}
-		sel = Selector{Kind: ClassSelector, Name: name}
-	case r == '#':
-		p.advance()
-		name, ok := p.readName()
-		if !ok {
-			return Selector{}, p.errorf(startLine, startCol, "expected id name after '#'")
-		}
-		sel = Selector{Kind: IDSelector, Name: name}
+		return CompoundSelector{}, p.errorf(startLine, startCol, "the universal selector '*' is not supported")
 	case isIdentStart(r):
 		name, _ := p.readIdent()
 		if !componentTypes[name] {
-			return Selector{}, p.errorf(startLine, startCol, "unknown component type %q (supported: %s)", name, supportedComponentTypes)
+			return CompoundSelector{}, p.errorf(startLine, startCol, "unknown component type %q (supported: %s)", name, supportedComponentTypes)
 		}
-		sel = Selector{Kind: TypeSelector, Name: name}
-	default:
-		return Selector{}, p.errorf(startLine, startCol, "expected a type, class or id selector")
+		compound.Simples = append(compound.Simples, SimpleSelector{Kind: TypeSelector, Name: name})
 	}
-
-	if r, ok := p.peek(); ok && r == ':' {
-		p.advance()
-		stateLine, stateCol := p.line, p.col
-		if n, ok := p.peek(); ok && n == ':' {
-			return Selector{}, p.errorf(stateLine, stateCol, "pseudo-elements are not supported")
-		}
-		name, ok := p.readIdent()
+	hasID := false
+	for {
+		r, ok := p.peek()
 		if !ok {
-			return Selector{}, p.errorf(stateLine, stateCol, "expected state name after ':'")
+			break
 		}
-		state, ok := statesByName[strings.ToLower(name)]
-		if !ok {
-			return Selector{}, p.errorf(stateLine, stateCol, "unknown state %q (supported: hover, focus, disabled, checked, pressed)", name)
+		switch r {
+		case '.':
+			partLine, partCol := p.line, p.col
+			p.advance()
+			name, ok := p.readName()
+			if !ok {
+				return CompoundSelector{}, p.errorf(partLine, partCol, "expected class name after '.'")
+			}
+			compound.Simples = append(compound.Simples, SimpleSelector{Kind: ClassSelector, Name: name})
+		case '#':
+			partLine, partCol := p.line, p.col
+			if hasID {
+				return CompoundSelector{}, p.errorf(partLine, partCol, "a compound selector may contain only one id")
+			}
+			p.advance()
+			name, ok := p.readName()
+			if !ok {
+				return CompoundSelector{}, p.errorf(partLine, partCol, "expected id name after '#'")
+			}
+			compound.Simples = append(compound.Simples, SimpleSelector{Kind: IDSelector, Name: name})
+			hasID = true
+		case ':':
+			stateLine, stateCol := p.line, p.col
+			p.advance()
+			if n, ok := p.peek(); ok && n == ':' {
+				return CompoundSelector{}, p.errorf(stateLine, stateCol, "pseudo-elements are not supported")
+			}
+			if compound.State != StateNone {
+				return CompoundSelector{}, p.errorf(stateLine, stateCol, "only one state may be specified")
+			}
+			name, ok := p.readIdent()
+			if !ok {
+				return CompoundSelector{}, p.errorf(stateLine, stateCol, "expected state name after ':'")
+			}
+			state, ok := statesByName[strings.ToLower(name)]
+			if !ok {
+				return CompoundSelector{}, p.errorf(stateLine, stateCol, "unknown state %q (supported: hover, focus, disabled, checked, pressed, active, enabled)", name)
+			}
+			compound.State = state
+		default:
+			if len(compound.Simples) == 0 && compound.State == StateNone {
+				return CompoundSelector{}, p.errorf(startLine, startCol, "expected a type, class, id or state selector")
+			}
+			return compound, nil
 		}
-		sel.State = state
 	}
+	if len(compound.Simples) == 0 && compound.State == StateNone {
+		return CompoundSelector{}, p.errorf(startLine, startCol, "expected a type, class, id or state selector")
+	}
+	return compound, nil
+}
 
-	if err := p.skipSpaceComments(); err != nil {
-		return Selector{}, err
-	}
-	r, ok = p.peek()
-	if !ok || r == '{' {
-		return sel, nil
-	}
-	switch {
-	case r == ',':
-		return Selector{}, p.errorf(p.line, p.col, "grouped selectors (',') are not supported")
-	case r == '>' || r == '+' || r == '~':
-		return Selector{}, p.errorf(p.line, p.col, "combinators are not supported")
-	case r == ':':
-		return Selector{}, p.errorf(p.line, p.col, "only one state may be specified")
-	default:
-		return Selector{}, p.errorf(p.line, p.col, "only a single type, class or id selector is supported")
+// skipSpaces consumes whitespace and comments and reports whether anything
+// was consumed; the count decides a descendant combinator. The caller must
+// distinguish a real space from nothing before '{' or ','.
+func (p *parser) skipSpaces() (bool, error) {
+	consumed := false
+	for {
+		r, ok := p.peek()
+		if !ok {
+			return consumed, nil
+		}
+		if isSpace(r) {
+			consumed = true
+			p.advance()
+			continue
+		}
+		if r == '/' {
+			if n, ok := p.peekAt(1); ok && n == '*' {
+				consumed = true
+				if err := p.skipComment(); err != nil {
+					return consumed, err
+				}
+				continue
+			}
+		}
+		return consumed, nil
 	}
 }
 
@@ -471,6 +562,11 @@ func (p *parser) readName() (string, bool) {
 func validateValue(name, value string) (string, error) {
 	switch name {
 	case "color", "background", "background-color", "border-color":
+		// background: none means no background fill, mapped to the fully
+		// transparent color so downstream consumers stay uniform.
+		if strings.EqualFold(strings.TrimSpace(value), "none") && name == "background" {
+			return "transparent", nil
+		}
 		_, err := ParseColor(value)
 		return value, err
 	case "font-size", "border-width", "border-radius", "width", "height", "gap",
@@ -481,13 +577,25 @@ func validateValue(name, value string) (string, error) {
 		if strings.EqualFold(strings.TrimSpace(value), "normal") {
 			return "normal", nil
 		}
-		_, err := ParseDimension(value)
-		return value, err
+		if _, err := ParseDimension(value); err == nil {
+			return value, nil
+		}
+		// A unitless number is a multiple of the component's font size.
+		if multiplier, ok := parseNumber(strings.TrimSpace(value)); ok && multiplier > 0 {
+			return value, nil
+		}
+		return "", fmt.Errorf("invalid line-height %q: use px, a positive number, or normal", value)
 	case "text-align":
 		_, err := ParseTextAlignment(value)
 		return value, err
 	case "text-decoration":
 		_, err := ParseTextDecoration(value)
+		return value, err
+	case "font-weight":
+		_, err := ParseFontWeight(value)
+		return value, err
+	case "font-style":
+		_, err := ParseFontStyle(value)
 		return value, err
 	case "opacity":
 		_, err := ParseOpacity(value)
@@ -513,6 +621,18 @@ func validateValue(name, value string) (string, error) {
 	case "border":
 		_, err := ParseBorder(value)
 		return value, err
+	case "border-style":
+		_, err := ParseBorderStyle(value)
+		return value, err
+	case "caret-color":
+		if strings.EqualFold(strings.TrimSpace(value), "auto") {
+			return "auto", nil
+		}
+		_, err := ParseColor(value)
+		return value, err
+	case "cursor":
+		_, err := ParseCursor(value)
+		return value, err
 	case "font-family":
 		return validateFontFamily(value)
 	default:
@@ -527,7 +647,64 @@ func validateValue(name, value string) (string, error) {
 // last rune of the value (anything after it is rejected). On success it
 // returns the family name with quotes removed and escapes resolved, which
 // is the name a font registry should see.
+// validateFontFamily accepts one or more comma-separated families: a
+// browser-style fallback list. Each entry is a single unquoted identifier
+// or a single quoted string; on load the list resolves to the first
+// registered family. Quotes are removed, escapes resolved, and the
+// normalized names joined with ", ".
 func validateFontFamily(value string) (string, error) {
+	parts := splitFontList(value)
+	names := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name, err := validateFontFamilyEntry(strings.TrimSpace(part))
+		if err != nil {
+			return "", err
+		}
+		names = append(names, name)
+	}
+	return strings.Join(names, ", "), nil
+}
+
+// splitFontList splits a font-family value on commas outside quoted
+// strings; escapes inside quotes pass through to the entry validator.
+func splitFontList(value string) []string {
+	var parts []string
+	var current strings.Builder
+	var quote rune
+	rs := []rune(value)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if quote != 0 {
+			current.WriteRune(r)
+			if r == '\\' && i+1 < len(rs) {
+				i++
+				current.WriteRune(rs[i])
+				continue
+			}
+			if r == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch r {
+		case '\'', '"':
+			quote = r
+			current.WriteRune(r)
+		case ',':
+			parts = append(parts, current.String())
+			current.Reset()
+		default:
+			current.WriteRune(r)
+		}
+	}
+	return append(parts, current.String())
+}
+
+// validateFontFamilyEntry validates one list entry: a single unquoted
+// identifier or a single quoted string. The value is raw source, so escapes
+// are honoured while scanning; on success it returns the family name with
+// quotes removed and escapes resolved.
+func validateFontFamilyEntry(value string) (string, error) {
 	if value == "" {
 		return "", fmt.Errorf("empty font-family")
 	}

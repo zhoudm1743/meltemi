@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/zhoudm1743/meltemi/internal/driver"
@@ -33,6 +34,8 @@ type componentStyle struct {
 	gap               float64
 	fontFamily        string
 	fontSize          float64
+	fontBold          bool
+	fontItalic        bool
 	opacity           float64
 	minWidth          float64
 	minHeight         float64
@@ -41,6 +44,10 @@ type componentStyle struct {
 	lineHeight        float64
 	textAlign         string
 	textDecoration    string
+	cursor            string
+	caretColor        render.Color
+	caretColorStyled  bool
+	borderStyle       string
 	borderStyled      bool
 	borderColorStyled bool
 	borderWidthStyled bool
@@ -75,6 +82,15 @@ func (s componentStyle) clampedSize() Size {
 // according to the horizontal alignment: left at the content edge, center
 // with equal overflow on both sides, right flush with the content edge.
 // An empty alignment means left.
+// caret resolves the editing caret color: an explicit caret-color wins,
+// otherwise the caret follows the text color.
+func (s componentStyle) caret() render.Color {
+	if s.caretColorStyled {
+		return s.caretColor
+	}
+	return s.text
+}
+
 func textX(content render.Rect, width float64, align string) float64 {
 	switch align {
 	case "center":
@@ -129,6 +145,7 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	if border, err := internalstyle.ParseBorder(values["border"]); err == nil && values["border"] != "" {
 		s.borderWidth = border.Width.Value
 		s.borderColor = renderColor(border.Color)
+		s.borderStyle = border.Style
 		s.borderStyled = true
 		s.borderColorStyled = true
 		s.borderWidthStyled = true
@@ -162,6 +179,20 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	if size, ok := styleDimension(values, "font-size"); ok {
 		s.fontSize = size
 	}
+	if weight := strings.ToLower(strings.TrimSpace(values["font-weight"])); weight != "" {
+		switch weight {
+		case "bold":
+			s.fontBold = true
+		case "normal":
+		default:
+			if number, err := strconv.Atoi(weight); err == nil && number >= 600 {
+				s.fontBold = true
+			}
+		}
+	}
+	if style := strings.ToLower(strings.TrimSpace(values["font-style"])); style == "italic" || style == "oblique" {
+		s.fontItalic = true
+	}
 	if width, ok := styleDimension(values, "min-width"); ok {
 		s.minWidth, s.hasMinWidth = width, true
 	}
@@ -177,6 +208,9 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	if raw := values["line-height"]; raw != "" && raw != "normal" {
 		if height, err := internalstyle.ParseDimension(raw); err == nil {
 			s.lineHeight = height.Value
+		} else if multiplier, err := strconv.ParseFloat(raw, 64); err == nil && multiplier > 0 {
+			// A unitless line-height is a multiple of the font size.
+			s.lineHeight = multiplier * s.fontSize
 		}
 	}
 	if align := values["text-align"]; align != "" {
@@ -184,6 +218,32 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	}
 	if decoration := values["text-decoration"]; decoration != "" {
 		s.textDecoration = strings.ToLower(decoration)
+	}
+	if cursor := values["cursor"]; cursor != "" {
+		s.cursor = strings.ToLower(cursor)
+	}
+	// caret-color: auto (or absent) follows the text color.
+	if caret := values["caret-color"]; caret != "" && !strings.EqualFold(caret, "auto") {
+		if color, ok := styleColor(values, "caret-color"); ok {
+			s.caretColor = color
+			s.caretColorStyled = true
+		}
+	}
+	// border-style: none removes the border regardless of width; dashed and
+	// dotted select the stroke pattern of the border ring (dashing the
+	// theme border when no width is declared); solid is the theme default
+	// and changes nothing by itself.
+	if borderStyle := strings.ToLower(values["border-style"]); borderStyle != "" {
+		switch borderStyle {
+		case "none":
+			s.borderWidth = 0
+			s.borderStyled = true
+			s.borderWidthStyled = true
+			s.borderStyle = ""
+		case "dashed", "dotted":
+			s.borderStyle = borderStyle
+			s.borderStyled = true
+		}
 	}
 	return s
 }
@@ -760,6 +820,13 @@ func drawComponentBox(ctx *drawContext, bounds render.Rect, style componentStyle
 		ctx.DrawRoundedRect(bounds, style.background, style.borderRadius)
 	}
 	if style.borderWidth > 0 {
-		ctx.DrawRoundedBorder(bounds, style.borderColor, style.borderRadius, style.borderWidth)
+		switch style.borderStyle {
+		case "dashed":
+			ctx.DrawRoundedBorderStyled(bounds, style.borderColor, style.borderRadius, style.borderWidth, render.BorderDashed)
+		case "dotted":
+			ctx.DrawRoundedBorderStyled(bounds, style.borderColor, style.borderRadius, style.borderWidth, render.BorderDotted)
+		default:
+			ctx.DrawRoundedBorder(bounds, style.borderColor, style.borderRadius, style.borderWidth)
+		}
 	}
 }

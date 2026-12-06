@@ -315,6 +315,149 @@ func checkStyleFace(t *testing.T, face *text.Face, data []byte, size float64) {
 	}
 }
 
+func TestStyleFontFamilyListResolvesToRegistered(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	if err := a.RegisterFont("Shared", gomono.TTF); err != nil {
+		t.Fatalf("RegisterFont: %v", err)
+	}
+	if err := a.LoadStyles(writeStyleSheet(t, "Label { font-family: Missing, Shared, GoRegular; font-size: 22px; }")); err != nil {
+		t.Fatalf("LoadStyles with a fallback list: %v", err)
+	}
+	label := Label("list")
+	window := a.Window("fonts").Size(320, 180).Content(label)
+	done := runUIAsync(a)
+	finished := false
+	defer func() {
+		if !finished {
+			a.Quit()
+			if err := waitUIReturn(t, done); err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	}()
+	showUI(t, window, backend, factory)
+	syncStyleUI(t, a)
+
+	// The list degrades to the first registered family instead of failing.
+	checkStyleFace(t, label.face, gomono.TTF, 22)
+
+	// A list where nothing is registered fails loudly and keeps the sheet.
+	err := a.LoadStyles(writeStyleSheet(t, "Label { font-family: Missing1, Missing2; }"))
+	if err == nil || !strings.Contains(err.Error(), "none of the font families") {
+		t.Fatalf("LoadStyles with an unregistered list = %v, want a loud error", err)
+	}
+	if label.resolved.Values["font-family"] != "Shared" {
+		t.Errorf("failed LoadStyles changed the live family to %q", label.resolved.Values["font-family"])
+	}
+	finished = true
+}
+
+func TestStyleDescendantSelectorsReachWindowTree(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	if err := a.LoadStyles(writeStyleSheet(t, "Column Button { color: #ff0000 }\nRow Button { color: #00ff00 }")); err != nil {
+		t.Fatalf("LoadStyles: %v", err)
+	}
+	inColumn := Button("inside")
+	inRow := Button("row")
+	outside := Button("outside")
+	window := a.Window("selectors").Size(320, 240).Content(
+		Column(
+			inColumn,
+			Row(inRow),
+			Column(outside),
+		),
+	)
+	done := runUIAsync(a)
+	finished := false
+	defer func() {
+		if !finished {
+			a.Quit()
+			if err := waitUIReturn(t, done); err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	}()
+	showUI(t, window, backend, factory)
+	syncStyleUI(t, a)
+
+	// The descendant rule resolves through the real ancestor chain.
+	if got := inColumn.resolved.Values["color"]; got != "#ff0000" {
+		t.Errorf("Button in Column color = %q, want descendant rule #ff0000", got)
+	}
+	// Row Button matches the Row rule; Column rule also matches because a
+	// Column is an ancestor, and the later Row rule wins at equal
+	// specificity.
+	if got := inRow.resolved.Values["color"]; got != "#00ff00" {
+		t.Errorf("Button in Row color = %q, want Row rule #00ff00", got)
+	}
+	// A Button wrapped in its own nested Column still has the outer Column
+	// as an ancestor.
+	if got := outside.resolved.Values["color"]; got != "#ff0000" {
+		t.Errorf("nested Button color = %q, want descendant rule", got)
+	}
+	finished = true
+}
+
+func TestStyleFontWeightAndStyleFaces(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	if err := a.LoadStyles(writeStyleSheet(t, `
+#plain { color: #111111 }
+#bold { font-weight: bold }
+#italic { font-style: italic }
+#heavy { font-weight: 700 }
+`)); err != nil {
+		t.Fatalf("LoadStyles: %v", err)
+	}
+	plain := Label("Aw").ID("plain")
+	bold := Label("Aw").ID("bold")
+	bold2 := Label("Aw").ID("heavy")
+	italic := Label("Aw").ID("italic")
+	window := a.Window("fonts").Size(320, 240).Content(Column(plain, bold, bold2, italic))
+	done := runUIAsync(a)
+	finished := false
+	defer func() {
+		if !finished {
+			a.Quit()
+			if err := waitUIReturn(t, done); err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	}()
+	showUI(t, window, backend, factory)
+	syncStyleUI(t, a)
+
+	if plain.face == nil || bold.face == nil || italic.face == nil {
+		t.Fatalf("faces = %p/%p/%p, want installed faces", plain.face, bold.face, italic.face)
+	}
+	if bold.face == plain.face {
+		t.Error("bold label reused the plain face")
+	}
+	if italic.face == plain.face || italic.face == bold.face {
+		t.Error("italic label reused a plain or bold face")
+	}
+	// The numeric weight 700 normalizes to the same synthetic bold face.
+	if bold2.face != bold.face {
+		t.Error("font-weight 700 did not share the bold face")
+	}
+
+	// Synthetic bold carries more ink and a wider mask than plain text.
+	plainBitmap, err := plain.face.Rasterize("Aw")
+	if err != nil {
+		t.Fatalf("rasterize plain: %v", err)
+	}
+	boldBitmap, err := bold.face.Rasterize("Aw")
+	if err != nil {
+		t.Fatalf("rasterize bold: %v", err)
+	}
+	if boldBitmap.Width <= plainBitmap.Width {
+		t.Errorf("bold mask width = %d, want wider than plain %d", boldBitmap.Width, plainBitmap.Width)
+	}
+	finished = true
+}
+
 func TestFontRegistryIsolationAndCleanup(t *testing.T) {
 	css := ".shared { font-family: Shared; font-size: 22px; }\n#large { font-family: Shared; font-size: 27px; }"
 	newFontApp := func(t *testing.T, data []byte) (*App, *uiTestBackend, *uiTestRendererFactory) {

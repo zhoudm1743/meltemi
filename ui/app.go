@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -88,6 +89,8 @@ type App struct {
 type styleFaceKey struct {
 	family string
 	size   float64
+	bold   bool
+	italic bool
 }
 
 // LoadStyles reads and validates a stylesheet before atomically replacing the
@@ -125,24 +128,45 @@ func (a *App) LoadStyles(path string) error {
 func (a *App) validateStyleFonts(sheet *internalstyle.Sheet, path string) error {
 	a.fontMu.Lock()
 	defer a.fontMu.Unlock()
-	for _, rule := range sheet.Rules {
-		for _, property := range rule.Properties {
+	for ruleIndex := range sheet.Rules {
+		properties := sheet.Rules[ruleIndex].Properties
+		for propertyIndex := range properties {
+			property := &properties[propertyIndex]
 			if property.Name != "font-family" {
 				continue
 			}
-			family := property.Value
-			if family == DefaultFont {
-				continue
-			}
-			if _, ok := a.fonts[family]; !ok {
+			chosen, ok := a.resolveFontList(property.Value)
+			if !ok {
 				return &internalstyle.Error{
 					File: path, Line: property.Line, Column: property.Column,
-					Property: property.Name, Message: fmt.Sprintf("unregistered font family %q", family),
+					Property: property.Name, Message: fmt.Sprintf("none of the font families %q is registered", property.Value),
 				}
 			}
+			// A browser-style fallback list degrades to the first
+			// registered family, so downstream faces stay single-family.
+			property.Value = chosen
 		}
 	}
 	return nil
+}
+
+// resolveFontList picks the first family of a comma-separated list that is
+// registered, or the built-in default when listed. It reports false when
+// no listed family can be served.
+func (a *App) resolveFontList(list string) (string, bool) {
+	for _, family := range strings.Split(list, ",") {
+		family = strings.TrimSpace(family)
+		if family == "" {
+			continue
+		}
+		if family == DefaultFont {
+			return family, true
+		}
+		if _, ok := a.fonts[family]; ok {
+			return family, true
+		}
+	}
+	return "", false
 }
 
 type resolvedStyleReceiver interface {
@@ -178,7 +202,8 @@ func (a *App) fontData(family string) ([]byte, bool) {
 func (t *styleTransaction) faceFor(resolved internalstyle.Resolved) (*text.Face, error) {
 	style := defaultComponentStyle().merge(resolved)
 	family, size := style.fontFamily, style.fontSize
-	if family == DefaultFont && size == defaultFontSize {
+	bold, italic := style.fontBold, style.fontItalic
+	if family == DefaultFont && size == defaultFontSize && !bold && !italic {
 		if t.app.face != nil {
 			return t.app.face, nil
 		}
@@ -192,7 +217,7 @@ func (t *styleTransaction) faceFor(resolved internalstyle.Resolved) (*text.Face,
 		t.defaultFace = face
 		return face, nil
 	}
-	key := styleFaceKey{family: family, size: size}
+	key := styleFaceKey{family: family, size: size, bold: bold, italic: italic}
 	if face := t.faces[key]; face != nil {
 		return face, nil
 	}
@@ -207,6 +232,15 @@ func (t *styleTransaction) faceFor(resolved internalstyle.Resolved) (*text.Face,
 	if err != nil {
 		return nil, fmt.Errorf("ui: create font face %q at %vpx: %w", family, size, err)
 	}
+	// Weights and slants the registered data does not provide are
+	// approximated at the mask level, so a single font file still serves
+	// the bold/italic declarations of a stylesheet.
+	if bold {
+		face.SetSyntheticBold(true)
+	}
+	if italic {
+		face.SetSyntheticItalic(true)
+	}
 	if t.faces == nil {
 		t.faces = make(map[styleFaceKey]*text.Face)
 	}
@@ -218,18 +252,19 @@ func (t *styleTransaction) prepare(root component, sheet *internalstyle.Sheet) e
 	if root == nil {
 		return nil
 	}
-	_, err := t.prepareComponent(root, sheet, unresolvedStyle())
+	_, err := t.prepareComponent(root, nil, sheet, unresolvedStyle())
 	return err
 }
 
-func (t *styleTransaction) prepareComponent(root component, sheet *internalstyle.Sheet, inherited internalstyle.Resolved) (internalstyle.Resolved, error) {
+func (t *styleTransaction) prepareComponent(root component, ancestors []internalstyle.Meta, sheet *internalstyle.Sheet, inherited internalstyle.Resolved) (internalstyle.Resolved, error) {
 	receiver, ok := root.(resolvedStyleReceiver)
 	if !ok {
 		return inherited, nil
 	}
+	meta := receiver.styleMeta()
 	resolved := unresolvedStyle()
 	if sheet != nil {
-		resolved = sheet.Resolve(receiver.styleMeta(), inherited)
+		resolved = sheet.ResolveChain(ancestors, meta, inherited)
 	}
 	assignment := styleAssignment{receiver: receiver, resolved: resolved}
 	if textReceiver, ok := root.(faceReceiver); ok {
@@ -242,8 +277,13 @@ func (t *styleTransaction) prepareComponent(root component, sheet *internalstyle
 	}
 	t.assignments = append(t.assignments, assignment)
 	if container, ok := root.(childContainer); ok {
+		// The child chain is a fresh copy per level so sibling branches
+		// never share or mutate each other's ancestry slices.
+		childAncestors := make([]internalstyle.Meta, len(ancestors)+1)
+		copy(childAncestors, ancestors)
+		childAncestors[len(ancestors)] = meta
 		for _, child := range container.childComponents() {
-			if _, err := t.prepareComponent(child, sheet, resolved); err != nil {
+			if _, err := t.prepareComponent(child, childAncestors, sheet, resolved); err != nil {
 				return resolved, err
 			}
 		}

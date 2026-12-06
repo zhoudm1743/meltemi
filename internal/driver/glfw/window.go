@@ -53,6 +53,12 @@ type Window struct {
 	win     *glfw3.Window
 	handler driver.Handler
 
+	// cursorShape is the shape currently applied; cursors caches the
+	// native standard cursors created on demand and destroyed with the
+	// window.
+	cursorShape driver.CursorShape
+	cursors     map[driver.CursorShape]*glfw3.Cursor
+
 	// destroyed is the logical state set by the first Destroy call; every
 	// method guards on it.
 	destroyed bool
@@ -117,8 +123,63 @@ func (w *Window) Destroy() {
 	w.destroyed = true
 	w.clearCallbacks()
 	w.closeXIM()
+	w.destroyCursors()
 	delete(w.backend.windows, w)
 	w.backend.enqueueDestroy(w)
+}
+
+// SetCursor applies a standard pointer shape to the live window. The shape
+// is cached per window; repeating the current shape is a no-op. A standard
+// cursor that GLFW fails to create leaves the default arrow in place.
+func (w *Window) SetCursor(shape driver.CursorShape) {
+	if w.destroyed || w.win == nil {
+		return
+	}
+	if shape == w.cursorShape {
+		return
+	}
+	w.cursorShape = shape
+	if shape == driver.CursorDefault {
+		w.win.SetCursor(nil)
+		return
+	}
+	w.win.SetCursor(w.standardCursor(shape))
+}
+
+// standardCursor lazily creates and caches the native cursor for shape.
+func (w *Window) standardCursor(shape driver.CursorShape) *glfw3.Cursor {
+	if cursor, ok := w.cursors[shape]; ok {
+		return cursor
+	}
+	var standard glfw3.StandardCursor
+	switch shape {
+	case driver.CursorPointer:
+		standard = glfw3.HandCursor
+	case driver.CursorText:
+		standard = glfw3.IBeamCursor
+	case driver.CursorCrosshair:
+		standard = glfw3.CrosshairCursor
+	default:
+		return nil
+	}
+	cursor := glfw3.CreateStandardCursor(standard)
+	if cursor == nil {
+		return nil
+	}
+	if w.cursors == nil {
+		w.cursors = make(map[driver.CursorShape]*glfw3.Cursor)
+	}
+	w.cursors[shape] = cursor
+	return cursor
+}
+
+// destroyCursors frees every cached native cursor; the default arrow needs
+// no native object and never enters the cache.
+func (w *Window) destroyCursors() {
+	for shape, cursor := range w.cursors {
+		cursor.Destroy()
+		delete(w.cursors, shape)
+	}
 }
 
 // destroyNative frees the native window and context. The backend only calls
