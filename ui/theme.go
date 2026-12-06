@@ -43,6 +43,12 @@ type theme struct {
 
 	modalBackdrop render.Color
 
+	messageText    render.Color
+	messageInfo    render.Color
+	messageSuccess render.Color
+	messageWarning render.Color
+	messageError   render.Color
+
 	focusBorder render.Color
 }
 
@@ -82,6 +88,12 @@ var defaultTheme = &theme{
 	tabTitleSeparator:        color(0.70, 0.70, 0.70),
 
 	modalBackdrop: render.Color{R: 0, G: 0, B: 0, A: 0.45},
+
+	messageText:    color(1, 1, 1),
+	messageInfo:    color(0.19, 0.20, 0.20),
+	messageSuccess: color(0.24, 0.62, 0.33),
+	messageWarning: color(0.85, 0.60, 0.18),
+	messageError:   color(0.85, 0.33, 0.33),
 
 	focusBorder: color(0.25, 0.47, 0.85),
 }

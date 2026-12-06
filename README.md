@@ -18,6 +18,8 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - `Label`、`Button`、`Input`、`Password`、`Checkbox`、`Image`、`TextArea`
 - `RadioGroup`、`Select`、`Slider`、`ProgressBar` 表单控件
 - `List`、`Table`、`Tree` 数据组件：固定行高、按视口虚拟化的单选列表、只读字符串表格与树视图
+- `Message` 瞬时通知：顶部居中层叠、自动消失或点击关闭，`Info`/`Success`/`Warning`/`Error` 四种配色
+- `Alert`/`Confirm` 对话框助手：基于 Modal 的单按钮提示与确认/取消框，结果回调且只触发一次
 - `Tabs` 页签：非活动页保留状态，但不绘制、不命中、不参与 Tab 焦点
 - `Modal` 模态遮罩和 `Tooltip` 被动悬停提示，均复用窗口 Overlay
 - 多窗口、无边框窗口、窗口图标和生命周期配置

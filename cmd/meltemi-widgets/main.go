@@ -1,5 +1,5 @@
 // Command meltemi-widgets is the public-API showcase for the expanded widget
-// set: RadioGroup, Select, List, Table, Tree, Slider, ProgressBar, Tabs, Modal and Tooltip
+// set: RadioGroup, Select, List, Table, Tree, Slider, ProgressBar, Tabs, Modal, Message, Alert, Confirm and Tooltip
 // composed alongside the existing Label, Button, Input and Checkbox. The
 // window keeps every new control live-bound to the demo model: changing a
 // radio, select, slider or checkbox updates the bound value, the status line
@@ -111,6 +111,8 @@ type demo struct {
 	tooltipButton    *ui.ButtonWidget
 	tooltip          *ui.TooltipWidget
 	modal            *ui.ModalWidget
+	messageButton    *ui.ButtonWidget
+	confirmButton    *ui.ButtonWidget
 	modalService     modalService
 	modalOpen        bool
 	modalDismissals  int
@@ -204,6 +206,25 @@ func (d *demo) initModels() {
 	d.nameInput = ui.Input(&d.name).Placeholder("Profile name")
 
 	d.openButton = ui.Button("Open modal").OnClick(d.openModal)
+	d.messageButton = ui.Button("Show message").OnClick(func() {
+		if d.win != nil {
+			d.win.ShowMessage(ui.NewMessage("Saved successfully").Kind(ui.MessageSuccess))
+		}
+	})
+
+	d.confirmButton = ui.Button("Confirm dialog").OnClick(func() {
+		if d.win == nil {
+			return
+		}
+		confirm := ui.Confirm("Delete save?", "This cannot be undone.", func(ok bool) {
+			if ok {
+				d.setStatus("confirm = deleted")
+			} else {
+				d.setStatus("confirm = cancelled")
+			}
+		})
+		_ = d.win.ShowModal(confirm)
+	})
 	d.saveButton = ui.Button("Save").OnClick(func() {
 		d.setStatus(fmt.Sprintf("saved name = %q", d.name))
 		d.closeModal()
@@ -242,6 +263,9 @@ func (d *demo) initModels() {
 		ui.Label("This page was inactive at startup; its values survive tab switches."),
 	).Gap(10)
 	overlayPage := ui.Column(
+		ui.Label("Message"),
+		d.messageButton,
+		d.confirmButton,
 		ui.Label("Modal and tooltip"),
 		d.openButton,
 		d.tooltip,

@@ -62,6 +62,7 @@ type Window struct {
 	duplicateIDs map[string]bool
 
 	overlays               []*overlay
+	messages               []*messageLayer
 	overlayDismissedPress  bool
 	overlayDismissedButton driver.MouseButton
 	overlayTeardown        int
@@ -723,6 +724,7 @@ func (w *Window) redraw() error {
 	for _, layer := range w.overlays {
 		layer.draw(ctx)
 	}
+	w.layoutAndDrawMessages(ctx)
 	first := ctx.Err()
 	if err := w.renderer.End(); err != nil && first == nil {
 		first = err
@@ -784,6 +786,7 @@ func (w *Window) handleEvent(event driver.Event) {
 		}
 	case driver.EventResize:
 		w.resizeOverlays(event.Size.Width, event.Size.Height)
+		w.layoutMessages()
 		if w.onResize != nil {
 			w.onResize(event.Size.Width, event.Size.Height)
 		}
@@ -797,6 +800,16 @@ func (w *Window) handleEvent(event driver.Event) {
 	default:
 		if w.router == nil {
 			return
+		}
+		// A click on a live message dismisses it before the component tree
+		// sees the press, so the notification never blocks the UI beneath.
+		if event.Kind == driver.EventMouseButton && event.Button == driver.MouseButtonLeft && event.Action == driver.ActionPress {
+			if w.dismissMessageAt(event.Position) {
+				if err := w.redraw(); err != nil {
+					w.app.fail(fmt.Errorf("ui: redraw: %w", err))
+				}
+				return
+			}
 		}
 		// Pointer events refresh the native pointer shape from the deepest
 		// component's stylesheet cursor declaration; leaving the window

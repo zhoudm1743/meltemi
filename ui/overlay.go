@@ -68,6 +68,7 @@ func (w *Window) clearOverlays() {
 func (w *Window) clearOverlaysForTeardown() {
 	w.overlayTeardown++
 	defer func() { w.overlayTeardown-- }()
+	w.clearMessages()
 	w.resetTooltips()
 	w.clearOverlays()
 }
@@ -236,6 +237,11 @@ func (w *Window) prepareStyles(transaction *styleTransaction, sheet *internalsty
 	}
 	for _, layer := range w.overlays {
 		if err := transaction.prepare(layer.root, sheet, viewport); err != nil {
+			return err
+		}
+	}
+	for _, layer := range w.messages {
+		if err := transaction.prepare(layer.widget, sheet, viewport); err != nil {
 			return err
 		}
 	}
