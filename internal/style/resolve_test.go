@@ -260,6 +260,101 @@ Column.hero Label { font-size: 20px }
 	}
 }
 
+func TestStyleImportant(t *testing.T) {
+	sheet := mustParse(t, `
+Button { color: #111111 }
+#go { color: #333333 }
+Button.primary { color: #444444 !important }
+Button { background: #0000ff !important; background-color: #ff0000 }
+`)
+	// An important declaration outranks any specificity.
+	got := sheet.Resolve(Meta{Type: "Button", Class: "primary", ID: "go"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#444444", "background": "#0000ff"})
+	// An important shorthand keeps its component against a normal longhand,
+	// which lands in the earlier pass and is evicted by the shorthand.
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	assertValues(t, got, map[string]string{"color": "#111111", "background": "#0000ff"})
+
+	// Important declarations of equal specificity still follow document order.
+	sheet = mustParse(t, `
+Button { color: #111111 !important }
+Button { color: #222222 !important }
+`)
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	if v := got.Values["color"]; v != "#222222" {
+		t.Errorf("important duplicate color = %q, want the later #222222", v)
+	}
+}
+
+func TestStyleCustomProperties(t *testing.T) {
+	sheet := mustParse(t, `
+Column { --accent: #3366ff; color: var(--accent) }
+Button { --pad: 8px; padding: var(--pad) var(--pad, 4px) }
+Label { color: var(--missing) }
+Input { color: var(--missing, #00ff00) }
+`)
+	// A custom property substitutes into a normal declaration.
+	got := sheet.Resolve(Meta{Type: "Column"}, Resolved{})
+	assertValues(t, got, map[string]string{"--accent": "#3366ff", "color": "#3366ff"})
+	// Fallback and declared value work for shorthands.
+	got = sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	assertValues(t, got, map[string]string{"--pad": "8px", "padding": "8px 8px"})
+	// An unresolvable reference without a fallback drops the declaration.
+	got = sheet.Resolve(Meta{Type: "Label"}, Resolved{})
+	if v, ok := got.Values["color"]; ok {
+		t.Errorf("unresolvable var resolved to %q, want the declaration dropped", v)
+	}
+	// The fallback substitutes when the property is missing.
+	got = sheet.Resolve(Meta{Type: "Input"}, Resolved{})
+	if v := got.Values["color"]; v != "#00ff00" {
+		t.Errorf("fallback color = %q, want #00ff00", v)
+	}
+
+	// Custom properties inherit to children.
+	parent := Resolved{Values: map[string]string{"--accent": "#ff0000"}}
+	child := sheet.Resolve(Meta{Type: "Button"}, parent)
+	if v := child.Values["--accent"]; v != "#ff0000" {
+		t.Errorf("inherited custom property = %q, want #ff0000", v)
+	}
+
+	// Cycles fail closed instead of looping.
+	cycle := mustParse(t, `Button { --a: var(--b); --b: var(--a); color: var(--a) }`)
+	got = cycle.Resolve(Meta{Type: "Button"}, Resolved{})
+	if v, ok := got.Values["color"]; ok {
+		t.Errorf("cyclic var resolved to %q, want the declaration dropped", v)
+	}
+}
+
+func TestStyleMediaQueries(t *testing.T) {
+	sheet := mustParse(t, `
+@media (min-width: 400px) {
+	Button { color: #111111 }
+}
+@media screen and (max-height: 300px) {
+	Button { background: #222222 }
+}
+Button { font-size: 10px }
+`)
+	wide := sheet.ResolveChainAt(nil, Meta{Type: "Button"}, Resolved{}, Viewport{Width: 500, Height: 500})
+	assertValues(t, wide, map[string]string{"color": "#111111", "font-size": "10px"})
+	if _, ok := wide.Values["background"]; ok {
+		t.Errorf("max-height rule applied to a tall viewport: %v", wide.Values)
+	}
+
+	small := sheet.ResolveChainAt(nil, Meta{Type: "Button"}, Resolved{}, Viewport{Width: 300, Height: 200})
+	if _, ok := small.Values["color"]; ok {
+		t.Errorf("min-width rule applied to a narrow viewport: %v", small.Values)
+	}
+	assertValues(t, small, map[string]string{"background": "#222222", "font-size": "10px"})
+
+	// Zero viewport (Resolve without context) still evaluates max-*
+	// conditions; min-* fails.
+	plain := sheet.Resolve(Meta{Type: "Button"}, Resolved{})
+	if _, ok := plain.Values["color"]; ok {
+		t.Errorf("min-width rule applied without a viewport: %v", plain.Values)
+	}
+}
+
 func TestStyleGroupedSelectorPriority(t *testing.T) {
 	// A grouped rule matches at the highest priority among its selectors:
 	// with the ID present the #login half wins over the type-level rule.

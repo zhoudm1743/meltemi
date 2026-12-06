@@ -164,21 +164,38 @@ func matchCompound(compound CompoundSelector, meta Meta) bool {
 }
 
 // Property is a single declaration with its source location. Line and
-// Column are 1-based and point at the property name.
+// Column are 1-based and point at the property name. Important marks a
+// trailing !important flag, which outranks every normal declaration
+// regardless of specificity.
 type Property struct {
-	Name   string
-	Value  string
-	Line   int
-	Column int
+	Name      string
+	Value     string
+	Important bool
+	Line      int
+	Column    int
+}
+
+// MediaCondition is one feature test of an @media block. All conditions of
+// a rule must hold for the rule to participate in the cascade.
+type MediaCondition struct {
+	Feature string // "min-width", "max-width", "min-height" or "max-height"
+	Value   float64
+}
+
+// Viewport is the content size @media queries evaluate against.
+type Viewport struct {
+	Width, Height float64
 }
 
 // Rule is one selector list block. Grouped selectors (comma separated)
 // share one set of declarations; the rule matches at the highest
-// specificity among its matching selectors. Properties keep declaration
-// order.
+// specificity among its matching selectors. Media holds the enclosing
+// @media conditions (nil for unconditional rules). Properties keep
+// declaration order.
 type Rule struct {
 	Selectors  []Selector
 	Properties []Property
+	Media      []MediaCondition
 	Line       int
 }
 

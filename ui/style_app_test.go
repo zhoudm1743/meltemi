@@ -458,6 +458,75 @@ func TestStyleFontWeightAndStyleFaces(t *testing.T) {
 	finished = true
 }
 
+func TestStyleMediaQueriesFollowWindowSize(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	if err := a.LoadStyles(writeStyleSheet(t, "@media (min-width: 300px) { Label { color: #ff0000 } }")); err != nil {
+		t.Fatalf("LoadStyles: %v", err)
+	}
+	smallLabel := Label("small")
+	bigLabel := Label("big")
+	smallWindow := a.Window("small").Size(200, 100).Content(smallLabel)
+	bigWindow := a.Window("big").Size(400, 100).Content(bigLabel)
+	done := runUIAsync(a)
+	finished := false
+	defer func() {
+		if !finished {
+			a.Quit()
+			if err := waitUIReturn(t, done); err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	}()
+	showUI(t, smallWindow, backend, factory)
+	showUI(t, bigWindow, backend, factory)
+	syncStyleUI(t, a)
+
+	if got, ok := smallLabel.resolved.Values["color"]; ok {
+		t.Errorf("narrow window label color = %q, want the min-width rule skipped", got)
+	}
+	if got := bigLabel.resolved.Values["color"]; got != "#ff0000" {
+		t.Errorf("wide window label color = %q, want #ff0000", got)
+	}
+	finished = true
+}
+
+func TestStyleImportantAndVariablesLoad(t *testing.T) {
+	backend := newUITestBackend()
+	a, factory := newUITestApp(backend, &uiTestLog{})
+	if err := a.LoadStyles(writeStyleSheet(t, `
+Column { --accent: #3366ff }
+#go { background: var(--accent); color: #ff0000 }
+Button { color: #00ff00 !important }
+`)); err != nil {
+		t.Fatalf("LoadStyles: %v", err)
+	}
+	button := Button("go").ID("go")
+	window := a.Window("vars").Size(320, 180).Content(Column(button))
+	done := runUIAsync(a)
+	finished := false
+	defer func() {
+		if !finished {
+			a.Quit()
+			if err := waitUIReturn(t, done); err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		}
+	}()
+	showUI(t, window, backend, factory)
+	syncStyleUI(t, a)
+
+	// The custom property inherits from the column and substitutes.
+	if got := button.resolved.Values["background"]; got != "#3366ff" {
+		t.Errorf("button background = %q, want var(--accent) substituted to #3366ff", got)
+	}
+	// The important type rule outranks the normal ID rule.
+	if got := button.resolved.Values["color"]; got != "#00ff00" {
+		t.Errorf("button color = %q, want the important #00ff00", got)
+	}
+	finished = true
+}
+
 func TestFontRegistryIsolationAndCleanup(t *testing.T) {
 	css := ".shared { font-family: Shared; font-size: 22px; }\n#large { font-family: Shared; font-size: 27px; }"
 	newFontApp := func(t *testing.T, data []byte) (*App, *uiTestBackend, *uiTestRendererFactory) {

@@ -135,6 +135,11 @@ func (a *App) validateStyleFonts(sheet *internalstyle.Sheet, path string) error 
 			if property.Name != "font-family" {
 				continue
 			}
+			// A var() reference resolves at style-application time; the
+			// family check happens then (faceFor reports unknown families).
+			if strings.Contains(property.Value, "var(") {
+				continue
+			}
 			chosen, ok := a.resolveFontList(property.Value)
 			if !ok {
 				return &internalstyle.Error{
@@ -248,15 +253,15 @@ func (t *styleTransaction) faceFor(resolved internalstyle.Resolved) (*text.Face,
 	return face, nil
 }
 
-func (t *styleTransaction) prepare(root component, sheet *internalstyle.Sheet) error {
+func (t *styleTransaction) prepare(root component, sheet *internalstyle.Sheet, viewport internalstyle.Viewport) error {
 	if root == nil {
 		return nil
 	}
-	_, err := t.prepareComponent(root, nil, sheet, unresolvedStyle())
+	_, err := t.prepareComponent(root, nil, sheet, unresolvedStyle(), viewport)
 	return err
 }
 
-func (t *styleTransaction) prepareComponent(root component, ancestors []internalstyle.Meta, sheet *internalstyle.Sheet, inherited internalstyle.Resolved) (internalstyle.Resolved, error) {
+func (t *styleTransaction) prepareComponent(root component, ancestors []internalstyle.Meta, sheet *internalstyle.Sheet, inherited internalstyle.Resolved, viewport internalstyle.Viewport) (internalstyle.Resolved, error) {
 	receiver, ok := root.(resolvedStyleReceiver)
 	if !ok {
 		return inherited, nil
@@ -264,7 +269,7 @@ func (t *styleTransaction) prepareComponent(root component, ancestors []internal
 	meta := receiver.styleMeta()
 	resolved := unresolvedStyle()
 	if sheet != nil {
-		resolved = sheet.ResolveChain(ancestors, meta, inherited)
+		resolved = sheet.ResolveChainAt(ancestors, meta, inherited, viewport)
 	}
 	assignment := styleAssignment{receiver: receiver, resolved: resolved}
 	if textReceiver, ok := root.(faceReceiver); ok {
@@ -283,7 +288,7 @@ func (t *styleTransaction) prepareComponent(root component, ancestors []internal
 		copy(childAncestors, ancestors)
 		childAncestors[len(ancestors)] = meta
 		for _, child := range container.childComponents() {
-			if _, err := t.prepareComponent(child, childAncestors, sheet, resolved); err != nil {
+			if _, err := t.prepareComponent(child, childAncestors, sheet, resolved, viewport); err != nil {
 				return resolved, err
 			}
 		}
@@ -334,9 +339,9 @@ func (t *styleTransaction) fail(cause error) error {
 	return cause
 }
 
-func (a *App) applyStyleTree(root component, sheet *internalstyle.Sheet) error {
+func (a *App) applyStyleTree(root component, sheet *internalstyle.Sheet, viewport internalstyle.Viewport) error {
 	transaction := &styleTransaction{app: a}
-	if err := transaction.prepare(root, sheet); err != nil {
+	if err := transaction.prepare(root, sheet, viewport); err != nil {
 		return transaction.fail(err)
 	}
 	transaction.commit()

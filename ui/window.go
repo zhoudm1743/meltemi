@@ -89,7 +89,7 @@ func (w *Window) popupBounds(root component, anchor render.Rect) (render.Rect, b
 		return render.Rect{}, false
 	}
 	if w.app != nil && w.app.face != nil {
-		if err := w.app.applyStyleTree(root, w.app.sheet); err != nil {
+		if err := w.app.applyStyleTree(root, w.app.sheet, w.styleViewport()); err != nil {
 			w.app.noteErr(err)
 			return render.Rect{}, false
 		}
@@ -421,7 +421,7 @@ func (w *Window) Content(content Component) *Window {
 func (w *Window) replaceRoot(content component, menus []*MenuModel) error {
 	root, bar := composeMenuRoot(w, content, menus)
 	if w.app.face != nil {
-		if err := w.app.applyStyleTree(root, w.app.sheet); err != nil {
+		if err := w.app.applyStyleTree(root, w.app.sheet, w.styleViewport()); err != nil {
 			return err
 		}
 	}

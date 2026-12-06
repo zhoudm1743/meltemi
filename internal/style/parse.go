@@ -60,8 +60,17 @@ func Parse(r io.Reader) (*Sheet, error) {
 		if err := p.skipSpaceComments(); err != nil {
 			return nil, err
 		}
-		if _, ok := p.peek(); !ok {
+		runeAt, ok := p.peek()
+		if !ok {
 			return sheet, nil
+		}
+		if runeAt == '@' {
+			rules, err := p.parseMediaBlock()
+			if err != nil {
+				return nil, err
+			}
+			sheet.Rules = append(sheet.Rules, rules...)
+			continue
 		}
 		rule, err := p.parseRule()
 		if err != nil {
@@ -69,6 +78,155 @@ func Parse(r io.Reader) (*Sheet, error) {
 		}
 		sheet.Rules = append(sheet.Rules, rule)
 	}
+}
+
+// parseMediaBlock parses one "@media <conditions> { rules }" block and
+// returns its rules tagged with the conditions.
+func (p *parser) parseMediaBlock() ([]Rule, error) {
+	startLine, startCol := p.line, p.col
+	p.advance() // '@'
+	keyword, _ := p.readIdent()
+	if !strings.EqualFold(keyword, "media") {
+		return nil, p.errorf(startLine, startCol, "only @media at-rules are supported (found \"@%s\")", keyword)
+	}
+	conditions, err := p.parseMediaConditions(startLine, startCol)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.skipSpaceComments(); err != nil {
+		return nil, err
+	}
+	if r, ok := p.peek(); !ok || r != '{' {
+		return nil, p.errorf(p.line, p.col, "expected '{' after @media conditions")
+	}
+	p.advance()
+	var rules []Rule
+	for {
+		if err := p.skipSpaceComments(); err != nil {
+			return nil, err
+		}
+		r, ok := p.peek()
+		if !ok {
+			return nil, p.errorf(p.line, p.col, "unexpected end of input inside @media, expected '}'")
+		}
+		if r == '}' {
+			p.advance()
+			return rules, nil
+		}
+		if r == '@' {
+			return nil, p.errorf(p.line, p.col, "nested at-rules are not supported")
+		}
+		rule, err := p.parseRule()
+		if err != nil {
+			return nil, err
+		}
+		rule.Media = conditions
+		rules = append(rules, rule)
+	}
+}
+
+// parseMediaConditions parses the feature list of an @media rule: an
+// optional "screen"/"all" media type, then one or more "(feature: value)"
+// tests joined by "and". Only min/max width and height are supported.
+func (p *parser) parseMediaConditions(startLine, startCol int) ([]MediaCondition, error) {
+	const (
+		mediaStart = iota
+		mediaAfterType
+		mediaAfterCondition
+		mediaExpectCondition
+	)
+	var conditions []MediaCondition
+	state := mediaStart
+	for {
+		if err := p.skipSpaceComments(); err != nil {
+			return nil, err
+		}
+		r, ok := p.peek()
+		if !ok {
+			return nil, p.errorf(startLine, startCol, "unterminated @media condition")
+		}
+		if r == '{' {
+			if len(conditions) == 0 {
+				return nil, p.errorf(startLine, startCol, "@media requires at least one (feature: value) condition")
+			}
+			return conditions, nil
+		}
+		if r == '(' {
+			if state == mediaAfterCondition {
+				return nil, p.errorf(p.line, p.col, "expected 'and' between media conditions")
+			}
+			condition, err := p.parseMediaCondition()
+			if err != nil {
+				return nil, err
+			}
+			conditions = append(conditions, condition)
+			state = mediaAfterCondition
+			continue
+		}
+		if !isIdentStart(r) {
+			return nil, p.errorf(p.line, p.col, "expected a media condition or '{'")
+		}
+		word, _ := p.readIdent()
+		switch strings.ToLower(word) {
+		case "and":
+			if state != mediaAfterCondition && state != mediaAfterType {
+				return nil, p.errorf(p.line, p.col, "unexpected 'and' before any condition")
+			}
+			state = mediaExpectCondition
+		case "screen", "all":
+			if state != mediaStart {
+				return nil, p.errorf(p.line, p.col, "the media type must come first")
+			}
+			state = mediaAfterType
+		default:
+			return nil, p.errorf(p.line, p.col, "unsupported media query %q: use screen/all with min/max-width/height conditions", word)
+		}
+	}
+}
+
+// parseMediaCondition parses one "(feature: value)" test.
+func (p *parser) parseMediaCondition() (MediaCondition, error) {
+	startLine, startCol := p.line, p.col
+	p.advance() // '('
+	if err := p.skipSpaceComments(); err != nil {
+		return MediaCondition{}, err
+	}
+	feature, ok := p.readIdent()
+	if !ok {
+		return MediaCondition{}, p.errorf(startLine, startCol, "expected a media feature")
+	}
+	feature = strings.ToLower(feature)
+	switch feature {
+	case "min-width", "max-width", "min-height", "max-height":
+	default:
+		return MediaCondition{}, p.errorf(startLine, startCol, "unsupported media feature %q: use min-width, max-width, min-height or max-height", feature)
+	}
+	if err := p.skipSpaceComments(); err != nil {
+		return MediaCondition{}, err
+	}
+	if r, ok := p.peek(); !ok || r != ':' {
+		return MediaCondition{}, p.errorf(startLine, startCol, "expected ':' after media feature %q", feature)
+	}
+	p.advance()
+	valueStartLine, valueStartCol := p.line, p.col
+	var raw strings.Builder
+	for {
+		r, ok := p.peek()
+		if !ok {
+			return MediaCondition{}, p.errorf(startLine, startCol, "unterminated media condition")
+		}
+		if r == ')' {
+			p.advance()
+			break
+		}
+		raw.WriteRune(r)
+		p.advance()
+	}
+	dimension, err := ParseDimension(strings.TrimSpace(raw.String()))
+	if err != nil {
+		return MediaCondition{}, p.errorf(valueStartLine, valueStartCol, "invalid media value: %v", err)
+	}
+	return MediaCondition{Feature: feature, Value: dimension.Value}, nil
 }
 
 type parser struct {
@@ -393,14 +551,54 @@ func (p *parser) parseDeclaration() (Property, error) {
 	if value == "" {
 		return Property{}, propErr(nameLine, nameCol, "missing value")
 	}
-	if hasBangOutsideQuotes(value) {
-		return Property{}, propErr(nameLine, nameCol, "!important is not supported")
-	}
-	value, err = validateValue(name, value)
+	value, important, err := extractImportant(value)
 	if err != nil {
 		return Property{}, propErr(nameLine, nameCol, "%s", err.Error())
 	}
-	return Property{Name: name, Value: value, Line: nameLine, Column: nameCol}, nil
+	if strings.HasPrefix(name, "--") {
+		// Custom properties take any value; a var() reference inside them
+		// resolves when the property is substituted.
+		return Property{Name: name, Value: value, Important: important, Line: nameLine, Column: nameCol}, nil
+	}
+	// Values containing var() references cannot be validated before
+	// substitution; an unresolvable reference drops the declaration at
+	// resolve time, matching CSS invalid-at-computed-value-time behavior.
+	if !strings.Contains(value, "var(") {
+		value, err = validateValue(name, value)
+		if err != nil {
+			return Property{}, propErr(nameLine, nameCol, "%s", err.Error())
+		}
+	}
+	return Property{Name: name, Value: value, Important: important, Line: nameLine, Column: nameCol}, nil
+}
+
+// extractImportant strips a trailing !important flag and reports it. The
+// flag may be separated by whitespace ("! important") and is
+// case-insensitive; any other '!' outside a quoted string is rejected.
+func extractImportant(value string) (string, bool, error) {
+	rs := []rune(strings.TrimSpace(value))
+	suffix := []rune("important")
+	if len(rs) >= len(suffix) && strings.EqualFold(string(rs[len(rs)-len(suffix):]), "important") {
+		end := len(rs) - len(suffix)
+		for end > 0 && (rs[end-1] == ' ' || rs[end-1] == '\t') {
+			end--
+		}
+		if end > 0 && rs[end-1] == '!' {
+			cleaned := strings.TrimSpace(string(rs[:end-1]))
+			if cleaned == "" {
+				return "", false, fmt.Errorf("!important needs a value before it")
+			}
+			if hasBangOutsideQuotes(cleaned) {
+				return "", false, fmt.Errorf("!important must be the final declaration flag")
+			}
+			return cleaned, true, nil
+		}
+	}
+	trimmed := string(rs)
+	if hasBangOutsideQuotes(trimmed) {
+		return "", false, fmt.Errorf("unexpected '!': only a trailing !important flag is supported")
+	}
+	return trimmed, false, nil
 }
 
 // attachProperty adds a property name to a parse error that does not

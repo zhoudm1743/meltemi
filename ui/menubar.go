@@ -526,7 +526,7 @@ func (w *Window) menuPopupBounds(popup *menuBarWidget, preferred driver.Point) (
 		return render.Rect{}, false
 	}
 	if w.app != nil && w.app.face != nil {
-		if err := w.app.applyStyleTree(popup, w.app.sheet); err != nil {
+		if err := w.app.applyStyleTree(popup, w.app.sheet, w.styleViewport()); err != nil {
 			w.app.noteErr(err)
 			return render.Rect{}, false
 		}

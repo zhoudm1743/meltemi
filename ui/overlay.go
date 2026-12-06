@@ -38,7 +38,7 @@ func (w *Window) pushLayer(root component, bounds render.Rect, dismiss func(), p
 		return nil
 	}
 	if w.app != nil && w.app.face != nil {
-		if err := w.app.applyStyleTree(root, w.app.sheet); err != nil {
+		if err := w.app.applyStyleTree(root, w.app.sheet, w.styleViewport()); err != nil {
 			w.app.noteErr(err)
 			return nil
 		}
@@ -230,15 +230,26 @@ func (w *Window) topActiveOverlay() *overlay {
 }
 
 func (w *Window) prepareStyles(transaction *styleTransaction, sheet *internalstyle.Sheet) error {
-	if err := transaction.prepare(w.root, sheet); err != nil {
+	viewport := w.styleViewport()
+	if err := transaction.prepare(w.root, sheet, viewport); err != nil {
 		return err
 	}
 	for _, layer := range w.overlays {
-		if err := transaction.prepare(layer.root, sheet); err != nil {
+		if err := transaction.prepare(layer.root, sheet, viewport); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// styleViewport is the size @media queries evaluate against: the live
+// native window when shown, the configured logical size otherwise.
+func (w *Window) styleViewport() internalstyle.Viewport {
+	if w.target != nil {
+		size := w.target.Size()
+		return internalstyle.Viewport{Width: float64(size.Width), Height: float64(size.Height)}
+	}
+	return internalstyle.Viewport{Width: float64(w.config.Size.Width), Height: float64(w.config.Size.Height)}
 }
 
 func (o *overlay) draw(ctx *drawContext) {

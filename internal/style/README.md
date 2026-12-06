@@ -7,7 +7,9 @@
 一张样式表是规则列表；每条规则只有一个类型、class 或 id 选择器，外加最多一个状态，以及一组固定声明：
 
 - 选择器：简单选择器（类型/class/id 可复合，如 `Button.primary`、`.field:hover`）加状态 `:hover`、`:focus`、`:disabled`、`:checked`、`:pressed`/`:active`（同一状态）、`:enabled`；后代（空格）与子代（`>`）组合器，如 `Column Button`、`Row > Button`（兄弟组合器 `+`/`~` 与通用选择器 `*` 不支持）；逗号分组（`Button, .primary { }`）共享一条声明块；class 是空格分隔的名称列表，`.a` 匹配 `Class("a b")`。
-- 级联按 CSS specificity 三元组 (id 数, class+状态数, type 数) 比较，同 specificity 按样式表顺序后者覆盖；后代/子代选择器按祖先链匹配，祖先的状态也参与匹配（如 `Button:hover .hint`）。
+- 级联按 CSS specificity 三元组 (id 数, class+状态数, type 数) 比较，同 specificity 按样式表顺序后者覆盖；后代/子代选择器按祖先链匹配，祖先的状态也参与匹配（如 `Button:hover .hint`）。`!important` 声明在普通声明之后单独级联，优先于任何 specificity。
+- 条件规则：`@media` 支持可选 `screen`/`all` 类型加 `(min-width|max-width|min-height|max-height: Npx)` 条件（以 `and` 连接），按窗口内容尺寸在每次应用样式时求值；其他媒体特性报错。
+- 自定义属性：`--name: value` 参与级联并默认向子组件继承，属性值中的 `var(--name[, fallback])` 在求值后统一替换；无法解析且无 fallback 的声明按 CSS 语义丢弃（循环引用同样丢弃）。
 - 声明：颜色、字体（`font-family`、`font-size`、`font-weight`、`font-style`，字重/斜体在缺少对应字体文件时用掩膜级合成近似）、背景（`background: none` 视为透明）、边框（`border` 简写、`border-width`/`border-color`/`border-style`，样式支持 `solid`/`dashed`/`dotted`，`border: none` / `border-style: none` 移除边框）、圆角、透明度（数字或百分比）、内外边距、宽高与 min/max 尺寸、行高（px、无单位倍率或 `normal`）、文本对齐（left/center/right，作用于 Label/Button 绘制）、文本装饰（none/underline/line-through，作用于 Label/Button 绘制）、`cursor`（default/pointer/text/crosshair，按悬停组件切换原生光标）、`caret-color`（编辑光标颜色，`auto` 跟随文字色）。
 - 边距语法：`padding` 与 `margin` 简写（1-4 值）加 `padding-top/right/bottom/left`、`margin-top/right/bottom/left` 单边长写；简写重置四个单边，长写只覆盖对应边。`margin` 支持 `auto`：Column/Row 中 auto 边距吸收自由空间（单边全吸、双边均分），主轴上全部 auto 边距先于 `justify-content` 均分剩余空间，交叉轴上优先于对齐并取代默认拉伸。
 - 容器位置参数：Column/Row 支持 `align-items`（start/center/end，默认 stretch）、子组件 `align-self` 覆盖、`justify-content`（start/center/end/space-between）；Stack/Scroll 仅应用子组件的 `margin`。

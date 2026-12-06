@@ -135,6 +135,52 @@ func TestParseSelectorsAndRules(t *testing.T) {
 	})
 }
 
+func TestParseImportantAndCustomProperties(t *testing.T) {
+	sheet := mustParse(t, "Button { color: red !important; --accent: #3366ff; background: var(--accent); padding: 4px ! IMPORTANT }")
+	props := sheet.Rules[0].Properties
+	if len(props) != 4 {
+		t.Fatalf("properties = %d, want 4: %+v", len(props), props)
+	}
+	if props[0].Name != "color" || props[0].Value != "red" || !props[0].Important {
+		t.Errorf("important declaration = %+v, want color red with the flag", props[0])
+	}
+	if props[1].Name != "--accent" || props[1].Value != "#3366ff" || props[1].Important {
+		t.Errorf("custom property = %+v, want --accent #3366ff", props[1])
+	}
+	if props[2].Name != "background" || props[2].Value != "var(--accent)" {
+		t.Errorf("var declaration = %+v, want the reference kept for resolve", props[2])
+	}
+	if !props[3].Important || props[3].Value != "4px" {
+		t.Errorf("case-insensitive important = %+v, want padding 4px flagged", props[3])
+	}
+}
+
+func TestParseMediaBlock(t *testing.T) {
+	sheet := mustParse(t, `
+@media screen and (min-width: 400px) and (max-height: 300px) {
+	Button { color: red }
+	Label { color: blue }
+}
+Button { font-size: 10px }
+`)
+	if len(sheet.Rules) != 3 {
+		t.Fatalf("rules = %d, want 3", len(sheet.Rules))
+	}
+	for index := 0; index < 2; index++ {
+		media := sheet.Rules[index].Media
+		if len(media) != 2 {
+			t.Fatalf("rule %d media = %+v, want two conditions", index, media)
+		}
+		if media[0] != (MediaCondition{Feature: "min-width", Value: 400}) ||
+			media[1] != (MediaCondition{Feature: "max-height", Value: 300}) {
+			t.Errorf("rule %d media = %+v, want min-width 400 and max-height 300", index, media)
+		}
+	}
+	if sheet.Rules[2].Media != nil {
+		t.Errorf("unconditional rule media = %+v, want nil", sheet.Rules[2].Media)
+	}
+}
+
 func TestParseGroupedSelectors(t *testing.T) {
 	sheet := mustParse(t, `Button, .primary, #login:hover { color: red }`)
 	rule := sheet.Rules[0]
@@ -294,8 +340,12 @@ func TestParseRejectsUnsupportedSyntax(t *testing.T) {
 		{"margin-left-color", "Button { margin-left-color: 4px }", "unsupported property"},
 		{"sibling combinator", "Button + Label { color: red }", "sibling"},
 		{"general sibling combinator", "Button ~ Label { color: red }", "sibling"},
-		{"media query", "@media (min-width: 100px) { Button { color: red } }", "@media"},
-		{"important", "Button { color: red !important }", "important"},
+		{"unsupported media type", "@media print { Button { color: red } }", "unsupported media query"},
+		{"unsupported media feature", "@media (orientation: landscape) { Button { color: red } }", "unsupported media feature"},
+		{"important mid-value", "Button { color: ! red }", "unexpected"},
+		{"nested at-rule", "@media (min-width: 1px) { @media (max-width: 2px) { } }", "nested"},
+		{"stray bang", "Button { color: red !important extra }", "unexpected"},
+		{"unsupported at-rule", "@supports (color: red) { Button { color: red } }", "@supports"},
 		{"bad border style", "Button { border: 1px wavy red }", "unsupported border style"},
 		{"bad color", "Button { color: banana }", "banana"},
 		{"bad padding count", "Button { padding: 1px 2px 3px 4px 5px }", "padding"},
