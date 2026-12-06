@@ -17,7 +17,7 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - `Column`、`Row`、`Stack`、`Scroll`、`Spacer`
 - `Label`、`Button`、`Input`、`Password`、`Checkbox`、`Image`、`TextArea`
 - `RadioGroup`、`Select`、`Slider`、`ProgressBar` 表单控件
-- `List`、`Table`、`Tree` 数据组件：按视口虚拟化的单选列表、表格与树视图；`Table` 支持列头点击排序、程序化排序与自定义比较器、可变行高、Enter 内联单元格编辑和右键上下文菜单
+- `List`、`Table`、`Tree` 数据组件：按视口虚拟化的单选列表、表格与树视图；`Table` 支持列头点击排序、程序化排序与自定义比较器、`colspan`/`rowspan` 合并单元格、多行选中（Ctrl/Shift/空格/Ctrl+A）、列宽拖拽、富文本单元格（颜色/背景/粗体/下划线）、可变行高、按列宽自动换行与多行单元格、滚轮/滚动与选中解耦、可主题化的暗色表头、Enter 内联单元格编辑和右键上下文菜单
 - `Message` 瞬时通知：顶部居中层叠、自动消失或点击关闭，`Info`/`Success`/`Warning`/`Error` 四种配色
 - `Alert`/`Confirm` 对话框助手：基于 Modal 的单按钮提示与确认/取消框，结果回调且只触发一次
 - `Tabs` 页签：非活动页保留状态，但不绘制、不命中、不参与 Tab 焦点
@@ -192,7 +192,7 @@ Main {
 }
 ```
 
-这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。级联按属性合并：状态选择器（如 `#login:hover`）只覆盖它声明的属性，其余属性继续从低优先级规则取值。选择器支持复合（`Button.primary`）、后代/子代组合器（`Column Button`、`Row > Button`）、逗号分组、`:active`（等同 `:pressed`）与 `:enabled`，级联用真实 CSS specificity（id > class+状态 > type）比较；颜色支持 `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`、`rgb()`/`rgba()`/`hsl()`/`hsla()`（含现代空格语法）和完整 CSS 命名色；`!important`、`--自定义属性`/`var()` 与 `@media`（min/max 宽高）可用；`font-family` 支持回退列表，`font-weight`/`font-style` 在缺少对应字体文件时以合成粗体/斜体近似，`line-height` 支持无单位倍率，`border-style` 支持 dashed/dotted；`text-align`（Label/Button）、`text-decoration`（Label/Button）、`line-height`（TextArea）和 `min/max-width/height` 可用；`margin`（含 `auto` 与单边长写）、`align-items`/`align-self`、`justify-content` 让样式表控制容器内子组件的间距、对齐与分布；`cursor` 切换悬停组件的原生指针形状，`caret-color` 设置编辑光标颜色，`border: none` 移除边框，class 支持空格分隔的多名称（`.a` 匹配 `Class("a b")`）。每个窗口的内容由 `Main` 面包裹，是窗口级样式（背景、默认文字色、整体内边距）的挂钩，颜色/字体/行高/对齐从这里继承进整棵组件树；`Window.ID()`/`Window.Class()` 可逐窗口命名它。
+这里实现的是桌面 UI 所需的 CSS 子集，不是完整浏览器 CSS。代码显式设置的布局参数优先于样式表。级联按属性合并：状态选择器（如 `#login:hover`）只覆盖它声明的属性，其余属性继续从低优先级规则取值。选择器支持复合（`Button.primary`）、后代/子代组合器（`Column Button`、`Row > Button`）、逗号分组、`:active`（等同 `:pressed`）与 `:enabled`，级联用真实 CSS specificity（id > class+状态 > type）比较；颜色支持 `#RGB`/`#RGBA`/`#RRGGBB`/`#RRGGBBAA`、`rgb()`/`rgba()`/`hsl()`/`hsla()`（含现代空格语法）和完整 CSS 命名色；`!important`、`--自定义属性`/`var()` 与 `@media`（min/max 宽高）可用；`font-family` 支持回退列表，`font-weight`/`font-style` 在缺少对应字体文件时以合成粗体/斜体近似，`line-height` 支持无单位倍率，`border-style` 支持 dashed/dotted；`text-align`（Label/Button）、`text-decoration`（Label/Button）、`line-height`（TextArea/Table）、`header-background`/`header-color`（Table 表头；未声明时按表体背景自动推导明暗）和 `min/max-width/height` 可用；`margin`（含 `auto` 与单边长写）、`align-items`/`align-self`、`justify-content` 让样式表控制容器内子组件的间距、对齐与分布；`cursor` 切换悬停组件的原生指针形状，`caret-color` 设置编辑光标颜色，`border: none` 移除边框，class 支持空格分隔的多名称（`.a` 匹配 `Class("a b")`）。每个窗口的内容由 `Main` 面包裹，是窗口级样式（背景、默认文字色、整体内边距）的挂钩，颜色/字体/行高/对齐从这里继承进整棵组件树；`Window.ID()`/`Window.Class()` 可逐窗口命名它。
 
 ## 菜单、托盘与文件对话框
 
@@ -312,7 +312,7 @@ MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-ime --smoke
 - Grapheme 边界采用文档化子集，不是完整 UAX#29 实现。
 - 彩色 emoji 尚未实现，部分字符使用灰度字体或 notdef。
 - 不是完整 CSS、浏览器布局或富文本编辑器。
-- 新表单组件当前只支持字符串选项和数值绑定；`List`/`Tree` 仍使用固定行高，`Table` 已支持列排序、可变行高、Enter 内联单元格编辑和右键上下文菜单，但单元格只支持单行纯文本，不提供多选、列宽拖拽或跨行编辑。
+- 新表单组件当前只支持字符串选项和数值绑定；`List`/`Tree` 仍使用固定行高。`Table` 已支持列排序、`colspan`/`rowspan`、多行选中、列宽拖拽、富文本 run、可变行高、自动换行和右键菜单；合并单元格会禁用排序（行重排会破坏合并几何），富文本仅支持颜色/背景/粗体/下划线，内联编辑会把该单元格扁平化为纯文本。内联编辑器为多行文本域，普通 Enter 提交、Shift+Enter 换行。
 - 无障碍目前只有进程内 `AccessibilityTree()` 快照和键盘可达性修补（Tab/方向键/Enter/Space/Home/End），没有 UIA、AT-SPI 或 NSAccessibility 平台桥，也未用真实屏幕阅读器验证；快照不包含平台事件通知或可操作的辅助技术 API。
 - 右键菜单目前通过 `Window.ShowContextMenu` 与 `Table.ContextMenu`/`OnContextMenu` 提供；其他组件还没有通用的 `ContextMenu` 包装器，后续以包装器形式补齐。
 - `meltemi-widgets --smoke` 覆盖公开 API 的值更新、页签切换、Modal 开关和 Tooltip 内容/取消路径；Select 弹层与 Tooltip 悬停时序需要真实指针注入，由 `ui` 包内部测试覆盖，不据此声称视觉验证。

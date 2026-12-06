@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/zhoudm1743/meltemi/internal/driver"
+	"github.com/zhoudm1743/meltemi/internal/render"
 )
 
 func TestTableMeasure(t *testing.T) {
@@ -445,5 +446,196 @@ func TestTableEditing(t *testing.T) {
 	inert.SetSelected(0)
 	if handled, _ := inert.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyEnter, Action: driver.ActionPress}); handled {
 		t.Error("Enter opened an editor on a read-only table")
+	}
+}
+
+func TestTableMultiLineAndWrappedCells(t *testing.T) {
+	face := testFace(t)
+
+	explicit := Table([]string{"A"}, [][]string{{"one\ntwo"}})
+	setTreeFace(explicit, face)
+	explicit.measure(Constraints{})
+	explicit.arrange(rect(0, 0, 240, 200))
+	explicitCell := explicit.gridCellAt(0, 0)
+	if explicitCell == nil {
+		t.Fatal("explicit cell missing from the grid")
+	}
+	if lines := explicitCell.lines; len(lines) != 2 ||
+		lines[0].runs[0].text != "one" || lines[1].runs[0].text != "two" {
+		t.Fatalf("explicit newline lines = %+v", lines)
+	}
+	if got, want := explicit.rowHeightAt(0), 2*explicit.lineHeight()+2*tableCellPaddingY; got < want || got <= tableRowHeight {
+		t.Errorf("two-line row height = %v, want at least %v", got, want)
+	}
+	painter := &stylePainter{}
+	explicit.drawStyled(&drawContext{face: face, painter: painter}, explicit.resolved)
+	texts := map[string]bool{}
+	for _, op := range painter.ops {
+		if op.kind == "text" {
+			texts[op.text] = true
+		}
+	}
+	if !texts["one"] || !texts["two"] {
+		t.Errorf("multi-line cell drew %v", texts)
+	}
+
+	// A narrow column wraps at word boundaries and grows the row.
+	wrapped := Table([]string{"Text"}, [][]string{{"alpha beta gamma delta epsilon"}}).Widths(70)
+	setTreeFace(wrapped, face)
+	wrapped.measure(Constraints{})
+	wrapped.arrange(rect(0, 0, 70, 200))
+	wrappedCell := wrapped.gridCellAt(0, 0)
+	if wrappedCell == nil || len(wrappedCell.lines) < 2 {
+		t.Fatalf("narrow column did not wrap: %+v", wrappedCell)
+	}
+	if wrapped.rowHeightAt(0) <= tableRowHeight {
+		t.Errorf("wrapped row height = %v, want above the default", wrapped.rowHeightAt(0))
+	}
+
+	// Disabling wrapping keeps one line per paragraph and the default height.
+	wrapped.WrapCells(false)
+	if cell := wrapped.gridCellAt(0, 0); cell == nil || len(cell.lines) != 1 {
+		t.Errorf("WrapCells(false) produced %+v", cell)
+	}
+	if got := wrapped.rowHeightAt(0); got != tableRowHeight {
+		t.Errorf("unwrapped row height = %v, want %v", got, tableRowHeight)
+	}
+}
+
+func TestTableScrollSelectionDecoupled(t *testing.T) {
+	face := testFace(t)
+	rows := make([][]string, 100)
+	for i := range rows {
+		rows[i] = []string{"row"}
+	}
+	table := Table([]string{"A"}, rows)
+	setTreeFace(table, face)
+	styled := resolved(map[string]string{"width": "240px", "height": "120px"})
+	table.measureStyled(Constraints{}, styled)
+	table.arrange(rect(0, 0, 240, 120))
+
+	table.SetSelected(50)
+	if table.Selected() != 50 {
+		t.Fatalf("selection = %d, want 50", table.Selected())
+	}
+	if x, y := table.ScrollPosition(); x != 0 || y != 0 {
+		t.Errorf("SetSelected scrolled to %v/%v", x, y)
+	}
+
+	table.RevealSelection()
+	if _, y := table.ScrollPosition(); y <= 0 {
+		t.Error("RevealSelection did not scroll")
+	}
+
+	// Scrolling never changes the selection.
+	before := table.Selected()
+	table.ScrollTo(0, 0)
+	table.ScrollBy(0, 40)
+	if got := table.Selected(); got != before {
+		t.Errorf("scroll changed selection to %d", got)
+	}
+	if _, y := table.ScrollPosition(); y != 40 {
+		t.Errorf("ScrollBy left y = %v, want 40", y)
+	}
+	table.consumeScroll(driver.Event{Kind: driver.EventScroll, ScrollY: -1})
+	if got := table.Selected(); got != before {
+		t.Errorf("wheel changed selection to %d", got)
+	}
+
+	// Keyboard navigation still reveals the target row.
+	table.setFocused(true)
+	table.ScrollTo(0, 0)
+	table.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyEnd, Action: driver.ActionPress})
+	if table.Selected() != 99 {
+		t.Errorf("End selected %d", table.Selected())
+	}
+	if _, y := table.ScrollPosition(); y <= 0 {
+		t.Error("End did not reveal the selected row")
+	}
+}
+
+func TestTableDarkHeaderStyle(t *testing.T) {
+	face := testFace(t)
+	table := Table([]string{"A", "B"}, [][]string{{"one", "two"}})
+	setTreeFace(table, face)
+	style := resolved(map[string]string{
+		"width": "240px", "height": "120px",
+		"header-background": "#202020", "header-color": "#ffffff",
+	})
+	table.measureStyled(Constraints{}, style)
+	table.arrange(rect(0, 0, 240, 120))
+	painter := &stylePainter{}
+	table.drawStyled(&drawContext{face: face, painter: painter}, style)
+
+	content := table.contentRect()
+	headerFilled, headerTextWhite := false, false
+	for _, op := range painter.ops {
+		switch op.kind {
+		case "rect":
+			if op.rect.Y == content.Y && op.rect.Height == tableHeaderHeight &&
+				op.rect.Width == content.Width && nearColor(op.color, 32.0/255, 32.0/255, 32.0/255) {
+				headerFilled = true
+			}
+		case "text":
+			if op.text == "A" && nearColor(op.color, 1, 1, 1) {
+				headerTextWhite = true
+			}
+		}
+	}
+	if !headerFilled {
+		t.Error("header background did not use header-background")
+	}
+	if !headerTextWhite {
+		t.Error("header text did not use header-color")
+	}
+
+	// Without explicit header colors, a dark body derives a dark header.
+	dark := Table([]string{"A"}, [][]string{{"one"}})
+	darkStyle := tableComponentStyle(dark, resolved(map[string]string{
+		"background": "#1e1e1e", "color": "#eeeeee",
+	}))
+	if darkStyle.headerBackground.R <= darkStyle.background.R {
+		t.Errorf("dark header %+v is not lighter than body %+v", darkStyle.headerBackground, darkStyle.background)
+	}
+	if darkStyle.headerText.R < 0.9 {
+		t.Errorf("dark header text = %+v, want near-white", darkStyle.headerText)
+	}
+}
+
+func nearColor(c render.Color, r, g, b float32) bool {
+	const tolerance = 0.01
+	return abs32(c.R-r) < tolerance && abs32(c.G-g) < tolerance && abs32(c.B-b) < tolerance
+}
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func TestTableEditsMultiLineCell(t *testing.T) {
+	face := testFace(t)
+	table := Table([]string{"A"}, [][]string{{"one"}}).Editable(true)
+	setTreeFace(table, face)
+	table.measure(Constraints{})
+	table.arrange(rect(0, 0, 240, 200))
+	table.setFocused(true)
+	table.SetSelectedCell(0, 0)
+	table.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyEnter, Action: driver.ActionPress})
+	table.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyA, Mods: driver.ModCtrl, Action: driver.ActionPress})
+	table.handleEvent(driver.Event{Kind: driver.EventRune, Rune: 'a'})
+	table.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyEnter, Mods: driver.ModShift, Action: driver.ActionPress})
+	table.handleEvent(driver.Event{Kind: driver.EventRune, Rune: 'b'})
+	table.handleEvent(driver.Event{Kind: driver.EventKey, Key: driver.KeyEnter, Action: driver.ActionPress})
+
+	if got := table.Rows()[0][0]; got != "a\nb" {
+		t.Fatalf("multi-line edit = %q, want a\\nb", got)
+	}
+	if cell := table.gridCellAt(0, 0); cell == nil || len(cell.lines) != 2 {
+		t.Errorf("edited cell laid out %+v", cell)
+	}
+	if table.rowHeightAt(0) <= tableRowHeight {
+		t.Errorf("edited multi-line row height = %v", table.rowHeightAt(0))
 	}
 }

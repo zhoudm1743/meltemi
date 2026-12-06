@@ -550,10 +550,22 @@ func componentAt(c component, p driver.Point) component {
 // cursorAt maps the stylesheet cursor declaration of the component under p
 // to a driver pointer shape. The declaration inherits through the tree, so
 // the deepest component's resolved values already carry ancestor defaults.
+// pointCursor lets a component report a contextual pointer shape, such as a
+// horizontal resize cursor over a table column border. It takes precedence
+// over the stylesheet cursor declaration.
+type pointCursor interface {
+	cursorAt(driver.Point) (driver.CursorShape, bool)
+}
+
 func cursorAt(c component, p driver.Point) driver.CursorShape {
 	hit := componentAt(c, p)
 	if hit == nil {
 		return driver.CursorDefault
+	}
+	if provider, ok := hit.(pointCursor); ok {
+		if shape, ok := provider.cursorAt(p); ok {
+			return shape
+		}
 	}
 	switch componentStyleValues(hit)["cursor"] {
 	case "pointer":

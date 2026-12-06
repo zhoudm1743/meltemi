@@ -69,6 +69,9 @@ const (
 	CursorText
 	// CursorCrosshair is the precision crosshair.
 	CursorCrosshair
+	// CursorResizeHorizontal is the horizontal double-arrow shown over a
+	// draggable vertical edge such as a table column border.
+	CursorResizeHorizontal
 )
 
 // CursorWindow is a Window whose pointer shape can be changed, mirroring

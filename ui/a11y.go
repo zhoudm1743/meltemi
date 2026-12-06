@@ -56,7 +56,11 @@ type AccessibleNode struct {
 	Checked  bool
 	Expanded bool
 	Selected bool
-	Children []AccessibleNode
+	// ColumnSpan and RowSpan report table-cell merges; ordinary nodes use
+	// zero or one.
+	ColumnSpan int
+	RowSpan    int
+	Children   []AccessibleNode
 }
 
 // AccessibilityTree returns the accessibility snapshot of the window's
@@ -295,14 +299,27 @@ func accessibleTableNode(table *TableWidget) AccessibleNode {
 	}
 	for row := range table.rows {
 		rowNode := AccessibleNode{
-			Role: AccessibleRoleRow, Selected: row == table.selected,
+			Role: AccessibleRoleRow, Selected: table.rowSelected(row),
 			Disabled: !table.enabled,
 		}
-		for column, value := range table.rows[row] {
+		for column := range table.rows[row] {
+			gridCell := table.gridCellAt(row, column)
+			if gridCell == nil {
+				rowNode.Children = append(rowNode.Children, AccessibleNode{
+					Role: AccessibleRoleGridCell, Name: table.rows[row][column].PlainText(),
+					Selected: row == table.selected && column == table.column,
+					Disabled: !table.enabled,
+				})
+				continue
+			}
+			if gridCell.row != row || gridCell.column != column {
+				continue
+			}
 			rowNode.Children = append(rowNode.Children, AccessibleNode{
-				Role: AccessibleRoleGridCell, Name: value,
-				Selected: row == table.selected && column == table.column,
-				Disabled: !table.enabled,
+				Role: AccessibleRoleGridCell, Name: gridCell.cell.PlainText(),
+				Selected:   gridCell.row == table.selected && gridCell.column == table.column,
+				Disabled:   !table.enabled,
+				ColumnSpan: gridCell.colSpan, RowSpan: gridCell.rowSpan,
 			})
 		}
 		node.Children = append(node.Children, rowNode)

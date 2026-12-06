@@ -43,6 +43,10 @@ import "github.com/zhoudm1743/meltemi/ui"
 - `App.Run()` 每进程只调用一次，并锁定 UI 所用操作系统线程。
 - 组件通过 `SetText()`、`SetValue()` 等方法主动更新；直接改绑定指针不会自动通知。
 - `Table` 的排序使用原始行索引与显示行索引分离：`OnCellEdit` 和 `SetRows` 使用原始行索引，`Selected()`/`SelectedCell()` 返回排序后的显示索引；排序会清空选中。
+- `Table` 的滚动与选中解耦：`SetSelected`/`SetSelectedCell` 只改选中，`RevealSelection`、键盘导航和 `ScrollTo`/`ScrollBy` 才移动视口；滚轮不会改变选中。单元格默认按列宽自动换行（`WrapCells(false)` 关闭），显式 `\n` 始终换行；`RowHeights` 可覆盖自动行高。表头颜色用 `header-background`/`header-color` 定制；未声明时按表体背景自动推导，深色表体得到深色表头与近白文字。
+- `TableCells` / `SetCells` 使用 `TableCell{Text, Runs, ColSpan, RowSpan}`；`ColSpan`/`RowSpan` 大于 1 时合并单元格，重叠的合并会退化为单格。合并单元格存在时 `Sort` 被忽略，避免行重排破坏几何。`SelectedRows`/`SetSelectedRows`/`ToggleSelected`/`OnSelectionChange` 提供多行选中；Ctrl+点击切换、Shift+点击或 Shift+方向键扩展范围、Space 切换当前行、Ctrl+A 全选。
+- 表格默认允许拖拽表头列边界调整列宽（`ColumnsResizable(false)` 关闭），拖动时使用水平调整光标；列宽写回 `Widths` 的显式宽度。
+- `TextRun` 支持 `Text`、CSS `Color`/`Background`、`Bold`、`Underline`。粗体用双绘近似、下划线用 1px 线、背景绘制 run 底色，不依赖额外字体文件；内联编辑提交后该单元格会变成纯文本并清空 `Runs`。
 - 右键菜单：`Table.ContextMenu(menu)` 在右键时先选中点击的单元格再打开静态菜单；需要按行构造菜单时用 `OnContextMenu` 回调并调用 `Window.ShowContextMenu(menu, at)`，此时静态菜单不再自动打开。
 - 无障碍快照只在 UI 线程读取，未实现平台桥；密码输入的 `Value` 在快照中留空。
 

@@ -159,6 +159,8 @@ func (w *Window) standardCursor(shape driver.CursorShape) *glfw3.Cursor {
 		standard = glfw3.IBeamCursor
 	case driver.CursorCrosshair:
 		standard = glfw3.CrosshairCursor
+	case driver.CursorResizeHorizontal:
+		standard = glfw3.HResizeCursor
 	default:
 		return nil
 	}

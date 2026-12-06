@@ -763,7 +763,7 @@ func (p *parser) readName() (string, bool) {
 // font-family, where quotes are removed and escapes resolved.
 func validateValue(name, value string) (string, error) {
 	switch name {
-	case "color", "background", "background-color", "border-color":
+	case "color", "background", "background-color", "border-color", "header-background", "header-color":
 		// background: none means no background fill, mapped to the fully
 		// transparent color so downstream consumers stay uniform.
 		if strings.EqualFold(strings.TrimSpace(value), "none") && name == "background" {

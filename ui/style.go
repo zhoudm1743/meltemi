@@ -22,40 +22,44 @@ func (p edgePadding) horizontal() float64 { return p.left + p.right }
 func (p edgePadding) vertical() float64   { return p.top + p.bottom }
 
 type componentStyle struct {
-	background        render.Color
-	text              render.Color
-	borderColor       render.Color
-	selection         render.Color
-	borderWidth       float64
-	borderRadius      float64
-	padding           edgePadding
-	width             float64
-	height            float64
-	gap               float64
-	fontFamily        string
-	fontSize          float64
-	fontBold          bool
-	fontItalic        bool
-	opacity           float64
-	minWidth          float64
-	minHeight         float64
-	maxWidth          float64
-	maxHeight         float64
-	lineHeight        float64
-	textAlign         string
-	textDecoration    string
-	cursor            string
-	caretColor        render.Color
-	caretColorStyled  bool
-	borderStyle       string
-	borderStyled      bool
-	borderColorStyled bool
-	borderWidthStyled bool
-	backgroundStyled  bool
-	hasMinWidth       bool
-	hasMinHeight      bool
-	hasMaxWidth       bool
-	hasMaxHeight      bool
+	background             render.Color
+	text                   render.Color
+	borderColor            render.Color
+	selection              render.Color
+	headerBackground       render.Color
+	headerText             render.Color
+	headerBackgroundStyled bool
+	headerTextStyled       bool
+	borderWidth            float64
+	borderRadius           float64
+	padding                edgePadding
+	width                  float64
+	height                 float64
+	gap                    float64
+	fontFamily             string
+	fontSize               float64
+	fontBold               bool
+	fontItalic             bool
+	opacity                float64
+	minWidth               float64
+	minHeight              float64
+	maxWidth               float64
+	maxHeight              float64
+	lineHeight             float64
+	textAlign              string
+	textDecoration         string
+	cursor                 string
+	caretColor             render.Color
+	caretColorStyled       bool
+	borderStyle            string
+	borderStyled           bool
+	borderColorStyled      bool
+	borderWidthStyled      bool
+	backgroundStyled       bool
+	hasMinWidth            bool
+	hasMinHeight           bool
+	hasMaxWidth            bool
+	hasMaxHeight           bool
 }
 
 // clampedSize applies the CSS min/max width/height declarations to the
@@ -141,6 +145,14 @@ func (s componentStyle) merge(resolved internalstyle.Resolved) componentStyle {
 	}
 	if color, ok := styleColor(values, "color"); ok {
 		s.text = color
+	}
+	if color, ok := styleColor(values, "header-background"); ok {
+		s.headerBackground = color
+		s.headerBackgroundStyled = true
+	}
+	if color, ok := styleColor(values, "header-color"); ok {
+		s.headerText = color
+		s.headerTextStyled = true
 	}
 	if border, err := internalstyle.ParseBorder(values["border"]); err == nil && values["border"] != "" {
 		s.borderWidth = border.Width.Value
@@ -541,9 +553,19 @@ func tableComponentStyle(table *TableWidget, resolved internalstyle.Resolved) co
 	s.borderColor = defaultTheme.inputBorder
 	s.borderWidth = inputBorderWidth
 	s.selection = defaultTheme.inputSelection
+	s.headerBackground = defaultTheme.buttonBackground
+	s.headerText = defaultTheme.buttonText
+	if !table.enabled {
+		s.headerBackground = defaultTheme.buttonBackgroundDisabled
+		s.headerText = defaultTheme.buttonTextDisabled
+	}
 	s.width = tableNaturalWidth
 	s.height = tableHeaderHeight
 	s = s.merge(resolved)
+	// Without an explicit header palette, derive one from the table body so
+	// a dark stylesheet gets a dark header automatically rather than the
+	// light theme gray.
+	s.headerBackground, s.headerText = tableHeaderPalette(s)
 	if _, ok := styleDimension(resolved.Values, "width"); !ok {
 		total := 0.0
 		for i := range table.headers {
@@ -559,6 +581,40 @@ func tableComponentStyle(table *TableWidget, resolved internalstyle.Resolved) co
 		s.height = tableHeaderHeight + table.rowsHeight() + 2*s.borderWidth + s.padding.vertical()
 	}
 	return s
+}
+
+// tableHeaderPalette derives a contrasting header from the table body when
+// the stylesheet does not declare header-background/header-color. Light
+// bodies get a slightly darker strip with the body text color; dark bodies
+// get a slightly lighter strip with near-white text.
+func tableHeaderPalette(s componentStyle) (background, text render.Color) {
+	background, text = s.headerBackground, s.headerText
+	luminance := 0.299*float64(s.background.R) + 0.587*float64(s.background.G) + 0.114*float64(s.background.B)
+	if !s.headerBackgroundStyled {
+		if luminance < 0.5 {
+			background = mixColor(s.background, render.Color{R: 1, G: 1, B: 1, A: s.background.A}, 0.10)
+		} else {
+			background = mixColor(s.background, render.Color{R: 0, G: 0, B: 0, A: s.background.A}, 0.08)
+		}
+	}
+	if !s.headerTextStyled {
+		if luminance < 0.5 {
+			text = color(0.95, 0.95, 0.95)
+		} else {
+			text = s.text
+		}
+	}
+	return background, text
+}
+
+func mixColor(a, b render.Color, amount float64) render.Color {
+	t := float32(amount)
+	return render.Color{
+		R: a.R + (b.R-a.R)*t,
+		G: a.G + (b.G-a.G)*t,
+		B: a.B + (b.B-a.B)*t,
+		A: a.A + (b.A-a.A)*t,
+	}
 }
 
 // treeComponentStyle resolves the box and palette of a tree. The
@@ -596,6 +652,11 @@ func treeComponentStyle(tree *TreeWidget, resolved internalstyle.Resolved) compo
 }
 
 func (t *TableWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	// Natural measurement has no arranged width yet; wrap cells against the
+	// explicit/default column widths so multi-line rows report a sensible
+	// natural height. arrange re-flows against the real widths afterwards.
+	t.layoutCells(t.naturalColumnWidths())
+	t.rebuildOffsets()
 	s := tableComponentStyle(t, resolved)
 	return clampSize(s.clampedSize(), constraints)
 }

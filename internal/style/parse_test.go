@@ -283,6 +283,8 @@ func TestParseValuesAndBorder(t *testing.T) {
 		{"background: #123456", "background", "#123456"},
 		{"background-color: #654321", "background-color", "#654321"},
 		{"border-color: blue", "border-color", "blue"},
+		{"header-background: #202020", "header-background", "#202020"},
+		{"header-color: white", "header-color", "white"},
 		{"border-width: 2px", "border-width", "2px"},
 		{"border-radius: 4px", "border-radius", "4px"},
 		{"width: 200px", "width", "200px"},
