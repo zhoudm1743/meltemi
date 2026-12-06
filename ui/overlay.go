@@ -49,6 +49,7 @@ func (w *Window) pushLayer(root component, bounds render.Rect, dismiss func(), p
 	setTreeClipboard(root, targetClipboard(w.target))
 	setTreePopupService(root, w)
 	setTreeTooltipService(root, w)
+	setTreeContextMenuService(root, w)
 	setTreeCompositionFocusHandler(root, w.setCompositionEnabled)
 	if w.router != nil && !passive {
 		w.router.activateRoot(root)

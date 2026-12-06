@@ -438,6 +438,7 @@ func (w *Window) replaceRoot(content component, menus []*MenuModel) error {
 	setTreeClipboard(root, targetClipboard(w.target))
 	setTreePopupService(root, w)
 	setTreeTooltipService(root, w)
+	setTreeContextMenuService(root, w)
 	if w.target != nil {
 		w.router = newEventRouter(root)
 		w.router.setMenuRoots(w.menus...)

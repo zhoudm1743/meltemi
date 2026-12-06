@@ -56,6 +56,7 @@ type eventRouter struct {
 	focus             component // focused component, nil until something takes focus
 	hover             component // interactive leaf under the cursor, nil off every leaf
 	press             component // leaf that armed the last left press, nil when none
+	contextPress      component // leaf that armed the last right press, nil when none
 	compositionWindow driver.CompositionWindow
 	menus             []*MenuModel // menu roots consulted for shortcuts, nil until a window attaches them
 	composing         bool         // an IME composition session owns the keyboard
@@ -117,6 +118,29 @@ func (r *eventRouter) handleMouseMove(e driver.Event) (handled, redraw bool) {
 }
 
 func (r *eventRouter) handleMouseButton(e driver.Event) (handled, redraw bool) {
+	if e.Button == driver.MouseButtonRight {
+		// Right clicks do not move keyboard focus. The press pairs with its
+		// release so a context menu opened on press still sees the release
+		// and a release outside the original target cannot leak to another
+		// component.
+		if e.Action == driver.ActionPress {
+			target := r.hitTest(e.Position)
+			r.contextPress = target
+			if target == nil {
+				return false, false
+			}
+			return target.handleEvent(e)
+		}
+		if e.Action == driver.ActionRelease {
+			target := r.contextPress
+			r.contextPress = nil
+			if target == nil {
+				return false, false
+			}
+			return target.handleEvent(e)
+		}
+		return false, false
+	}
 	if e.Button != driver.MouseButtonLeft {
 		return false, false
 	}
@@ -226,6 +250,22 @@ func (r *eventRouter) handleKey(e driver.Event) (handled, redraw bool) {
 		if target, ok := r.focus.(activatableComponent); ok {
 			target.activate()
 			return true, true
+		}
+		// Non-activatable focus targets still see Enter: a table uses it
+		// to open its inline cell editor, and inputs may consume it later.
+		return r.focus.handleEvent(e)
+	case driver.KeySpace:
+		if e.Action != driver.ActionPress || !r.validateFocus() {
+			return false, false
+		}
+		// Space activates the focused control, the platform-wide
+		// equivalent of Enter. A text area consumes Space as ordinary
+		// text, so its Enter-only activation contract does not apply.
+		if _, isTextArea := r.focus.(*TextAreaWidget); !isTextArea {
+			if target, ok := r.focus.(activatableComponent); ok {
+				target.activate()
+				return true, true
+			}
 		}
 		return false, false
 	default:
@@ -373,6 +413,7 @@ func (r *eventRouter) activateRoot(root component) bool {
 
 func (r *eventRouter) resetInteraction() bool {
 	r.composing = false
+	r.contextPress = nil
 	pressed := r.press
 	r.press = nil
 	changed := false

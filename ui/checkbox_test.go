@@ -137,8 +137,10 @@ func TestCheckboxKeyboardAndPointer(t *testing.T) {
 	if cbB.focused || !button.focused {
 		t.Fatalf("focus after Tab = (%v, %v), want (false, true)", cbB.focused, button.focused)
 	}
-	if handled, _ := routerB.Handle(driver.Event{Kind: driver.EventKey, Key: driver.KeySpace, Action: driver.ActionPress}); handled {
-		t.Error("Space was consumed with the checkbox unfocused")
+	// Space now activates the focused button instead of being consumed by
+	// the unfocused checkbox; the checkbox value must stay untouched.
+	if handled, _ := routerB.Handle(driver.Event{Kind: driver.EventKey, Key: driver.KeySpace, Action: driver.ActionPress}); !handled {
+		t.Error("Space did not activate the focused button")
 	}
 	if value2 != afterClick {
 		t.Error("Space toggled the checkbox after it lost focus")

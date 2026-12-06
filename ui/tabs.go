@@ -59,6 +59,7 @@ type TabsWidget struct {
 
 	popup                   popupService
 	tooltip                 tooltipService
+	contextMenu             contextMenuService
 	compositionFocusHandler func(bool)
 
 	onChange func(int)
@@ -171,6 +172,9 @@ func (t *TabsWidget) activate(index int) {
 		}
 		if t.tooltip != nil {
 			setTreeTooltipService(page, t.tooltip)
+		}
+		if t.contextMenu != nil {
+			setTreeContextMenuService(page, t.contextMenu)
 		}
 		if t.compositionFocusHandler != nil {
 			setTreeCompositionFocusHandler(page, t.compositionFocusHandler)
@@ -323,6 +327,16 @@ func (t *TabsWidget) setTooltipService(service tooltipService) {
 	t.tooltip = service
 	if page := t.activePage(); page != nil {
 		setTreeTooltipService(page, service)
+	}
+}
+
+// setContextMenuService stores the window context-menu service and forwards
+// it to the active page; activate replays it, so a table on a page that
+// becomes visible later can still open its menu.
+func (t *TabsWidget) setContextMenuService(service contextMenuService) {
+	t.contextMenu = service
+	if page := t.activePage(); page != nil {
+		setTreeContextMenuService(page, service)
 	}
 }
 

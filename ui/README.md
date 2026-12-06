@@ -17,6 +17,7 @@ import "github.com/zhoudm1743/meltemi/ui"
 | 文本输入 | `Input`、`Password`、`TextArea` | `input.go`、`input_draw.go`、`textarea.go`、`textarea_draw.go` |
 | 表单 | `RadioGroup`、`Select`、`Slider`、`ProgressBar` | `radio.go`、`select.go`、`slider.go`、`progress.go` |
 | 列表与数据 | `List`、`Table`、`Tree` | `list.go`、`table.go`、`tree.go` |
+| 无障碍 | `Window.AccessibilityTree()` 进程内快照 | `a11y.go` |
 | 容器 | `Tabs`、`Modal`、`Tooltip` | `tabs.go`、`modal.go`、`tooltip.go` |
 | 反馈 | `Message`、`Alert`、`Confirm` | `message.go`、`alert.go` |
 | 菜单 | `Menu` / `MenuItem`、自绘菜单栏 | `menu.go`、`menubar.go`、`overlay.go` |
@@ -32,13 +33,18 @@ import "github.com/zhoudm1743/meltemi/ui"
 - `composition.go`：输入法预编辑状态。
 - `tray.go`、`dialog.go`：托盘与文件对话框的公共封装。
 - `capability.go`：桌面能力查询，能力缺失时返回错误而不是静默假装成功。
-- `event.go`：事件类型与分发。
+- `event.go`：事件类型与分发；右键按下/释放配对路由到指针下的组件。
+- `contextmenu.go`：右键菜单的窗口服务与 `Window.ShowContextMenu`，复用菜单 Overlay。
+- `a11y.go`：`AccessibilityTree()` 的进程内角色/状态快照。
 
 ## 使用约束
 
 - 所有 UI 对象只在 UI 线程访问；其他 goroutine 通过 `App.Post()` 投递更新。
 - `App.Run()` 每进程只调用一次，并锁定 UI 所用操作系统线程。
 - 组件通过 `SetText()`、`SetValue()` 等方法主动更新；直接改绑定指针不会自动通知。
+- `Table` 的排序使用原始行索引与显示行索引分离：`OnCellEdit` 和 `SetRows` 使用原始行索引，`Selected()`/`SelectedCell()` 返回排序后的显示索引；排序会清空选中。
+- 右键菜单：`Table.ContextMenu(menu)` 在右键时先选中点击的单元格再打开静态菜单；需要按行构造菜单时用 `OnContextMenu` 回调并调用 `Window.ShowContextMenu(menu, at)`，此时静态菜单不再自动打开。
+- 无障碍快照只在 UI 线程读取，未实现平台桥；密码输入的 `Value` 在快照中留空。
 
 快速示例、样式表写法和演示程序见仓库根目录 [README.md](../README.md)；架构与 API 设计方向见 [doc/总体设计.md](../doc/总体设计.md)。
 

@@ -17,13 +17,14 @@ Meltemi 是一个使用 Go 编写的原生桌面 UI 库，目标是提供简洁�
 - `Column`、`Row`、`Stack`、`Scroll`、`Spacer`
 - `Label`、`Button`、`Input`、`Password`、`Checkbox`、`Image`、`TextArea`
 - `RadioGroup`、`Select`、`Slider`、`ProgressBar` 表单控件
-- `List`、`Table`、`Tree` 数据组件：固定行高、按视口虚拟化的单选列表、只读字符串表格与树视图
+- `List`、`Table`、`Tree` 数据组件：按视口虚拟化的单选列表、表格与树视图；`Table` 支持列头点击排序、程序化排序与自定义比较器、可变行高、Enter 内联单元格编辑和右键上下文菜单
 - `Message` 瞬时通知：顶部居中层叠、自动消失或点击关闭，`Info`/`Success`/`Warning`/`Error` 四种配色
 - `Alert`/`Confirm` 对话框助手：基于 Modal 的单按钮提示与确认/取消框，结果回调且只触发一次
 - `Tabs` 页签：非活动页保留状态，但不绘制、不命中、不参与 Tab 焦点
 - `Modal` 模态遮罩和 `Tooltip` 被动悬停提示，均复用窗口 Overlay
 - 多窗口、无边框窗口、窗口图标和生命周期配置
-- 自绘菜单栏、子菜单、快捷键和 Overlay/Popup
+- 自绘菜单栏、子菜单、快捷键和 Overlay/Popup；`Window.ShowContextMenu` 在指针位置打开右键菜单，`Table.ContextMenu` / `OnContextMenu` 提供表格单元格右键菜单
+- 进程内无障碍快照：`Window.AccessibilityTree()` 暴露窗口、覆盖层和消息的角色、名称、值、边界与选中/展开/焦点状态；平台无障碍桥（UIA/AT-SPI/NSAccessibility）尚未接入
 - StatusNotifierItem 托盘与 dbusmenu 菜单
 - XDG Desktop Portal 文件打开、保存对话框
 - 单行和多行编辑、选择、撤销/重做、词级导航、剪贴板
@@ -311,7 +312,9 @@ MELTEMI_GLFW_DESKTOP_TESTS=1 go run ./cmd/meltemi-ime --smoke
 - Grapheme 边界采用文档化子集，不是完整 UAX#29 实现。
 - 彩色 emoji 尚未实现，部分字符使用灰度字体或 notdef。
 - 不是完整 CSS、浏览器布局或富文本编辑器。
-- 新表单组件当前只支持字符串选项和数值绑定；`List`/`Table`/`Tree` 提供固定行高的虚拟化视图（单选列表、只读字符串表格、展开/折叠树），列排序、单元格编辑和完整无障碍仍未提供。
+- 新表单组件当前只支持字符串选项和数值绑定；`List`/`Tree` 仍使用固定行高，`Table` 已支持列排序、可变行高、Enter 内联单元格编辑和右键上下文菜单，但单元格只支持单行纯文本，不提供多选、列宽拖拽或跨行编辑。
+- 无障碍目前只有进程内 `AccessibilityTree()` 快照和键盘可达性修补（Tab/方向键/Enter/Space/Home/End），没有 UIA、AT-SPI 或 NSAccessibility 平台桥，也未用真实屏幕阅读器验证；快照不包含平台事件通知或可操作的辅助技术 API。
+- 右键菜单目前通过 `Window.ShowContextMenu` 与 `Table.ContextMenu`/`OnContextMenu` 提供；其他组件还没有通用的 `ContextMenu` 包装器，后续以包装器形式补齐。
 - `meltemi-widgets --smoke` 覆盖公开 API 的值更新、页签切换、Modal 开关和 Tooltip 内容/取消路径；Select 弹层与 Tooltip 悬停时序需要真实指针注入，由 `ui` 包内部测试覆盖，不据此声称视觉验证。
 - Video 多媒体组件尚未实现，属于独立后续路线：视频解码、音频同步、逐帧纹理上传、播放/暂停/定位/音量控制及可选硬件加速。本轮未引入或承诺 FFmpeg、音频、硬件加速后端。
 - 托盘图标的显示位置和点击行为依赖桌面宿主。

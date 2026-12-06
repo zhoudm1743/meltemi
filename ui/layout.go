@@ -13,6 +13,22 @@ type Size struct {
 	Height float64
 }
 
+// Point is a window-relative position in logical units, with the origin at
+// the top-left of the window.
+type Point struct {
+	X float64
+	Y float64
+}
+
+// Rect is a window-relative rectangle in logical units with the origin at
+// the top-left of the window.
+type Rect struct {
+	X      float64
+	Y      float64
+	Width  float64
+	Height float64
+}
+
 // Constraints bound the size a component may measure into. A zero Max
 // dimension leaves that direction unbounded. Min is always satisfied, so
 // a conflicting Min wins over Max.
