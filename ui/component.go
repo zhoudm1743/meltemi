@@ -244,6 +244,8 @@ func resolvedComponentOpacity(c component) float64 {
 		resolved = c.resolved
 	case *SelectWidget:
 		resolved = c.resolved
+	case *ListWidget:
+		resolved = c.resolved
 	case *SliderWidget:
 		resolved = c.resolved
 	case *ProgressBarWidget:
@@ -297,6 +299,8 @@ func componentStyleValues(c component) map[string]string {
 		resolved = c.resolved
 	case *SelectWidget:
 		resolved = c.resolved
+	case *ListWidget:
+		resolved = c.resolved
 	case *SliderWidget:
 		resolved = c.resolved
 	case *ProgressBarWidget:
@@ -337,6 +341,8 @@ func drawResolvedComponent(ctx *drawContext, c component) {
 	case *RadioGroupWidget:
 		c.drawStyled(ctx, c.resolved)
 	case *SelectWidget:
+		c.drawStyled(ctx, c.resolved)
+	case *ListWidget:
 		c.drawStyled(ctx, c.resolved)
 	case *SliderWidget:
 		c.drawStyled(ctx, c.resolved)

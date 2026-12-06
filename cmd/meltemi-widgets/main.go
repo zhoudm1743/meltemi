@@ -1,5 +1,5 @@
 // Command meltemi-widgets is the public-API showcase for the expanded widget
-// set: RadioGroup, Select, Slider, ProgressBar, Tabs, Modal and Tooltip
+// set: RadioGroup, Select, List, Slider, ProgressBar, Tabs, Modal and Tooltip
 // composed alongside the existing Label, Button, Input and Checkbox. The
 // window keeps every new control live-bound to the demo model: changing a
 // radio, select, slider or checkbox updates the bound value, the status line
@@ -87,12 +87,14 @@ type demo struct {
 	quality   float64
 	activeTab int
 	name      string
+	choice    string
 	autoSave  bool
 
 	// widgets
 	status           *ui.LabelWidget
 	priorityGroup    *ui.RadioGroupWidget
 	themeSelect      *ui.SelectWidget
+	choiceList       *ui.ListWidget
 	volumeSlider     *ui.SliderWidget
 	progress         *ui.ProgressBarWidget
 	qualitySlider    *ui.SliderWidget
@@ -154,6 +156,10 @@ func (d *demo) initModels() {
 			d.setStatus(fmt.Sprintf("theme = %s", value))
 		})
 
+	d.choiceList = ui.List(&d.choice, "Alpha", "Beta", "Gamma", "Delta", "Epsilon").OnChange(func(value string) {
+		d.setStatus(fmt.Sprintf("choice = %s", value))
+	})
+
 	d.progress = ui.ProgressBar(d.volume)
 	d.volumeSlider = ui.Slider(&d.volume).Range(0, 100).Step(1).OnChange(func(value float64) {
 		d.progress.SetValue(value)
@@ -192,6 +198,8 @@ func (d *demo) initModels() {
 		d.priorityGroup,
 		ui.Label("Theme"),
 		d.themeSelect,
+		ui.Label("List"),
+		d.choiceList,
 		ui.Label("Volume"),
 		d.volumeSlider,
 		d.progress,

@@ -478,6 +478,53 @@ func progressComponentStyle(p *ProgressBarWidget, resolved internalstyle.Resolve
 	return st
 }
 
+// listComponentStyle resolves the box and row palette of a list. The
+// stylesheet background fills the box, the border values style the frame,
+// the selection color fills the selected row, and width/height override
+// the natural size (natural height is the full row stack plus the border,
+// so a fixed height plus the built-in scrolling shows long lists
+// virtualized).
+func listComponentStyle(list *ListWidget, resolved internalstyle.Resolved) componentStyle {
+	s := defaultComponentStyle()
+	s.background = defaultTheme.inputBackground
+	s.text = defaultTheme.buttonText
+	if !list.enabled {
+		s.background = defaultTheme.inputDisabledBackground
+		s.text = defaultTheme.buttonTextDisabled
+	}
+	s.borderColor = defaultTheme.inputBorder
+	s.borderWidth = inputBorderWidth
+	s.selection = defaultTheme.inputSelection
+	s.padding = edgePadding{left: listPaddingX, right: listPaddingX}
+	s.width = listNaturalWidth
+	s.height = listRowHeight
+	s = s.merge(resolved)
+	if _, ok := styleDimension(resolved.Values, "width"); !ok {
+		widest := 0.0
+		for index := range list.options {
+			if bitmap := list.optionBlock(index).rasterize(); bitmap.Width != 0 {
+				widest = max(widest, float64(bitmap.Width))
+			}
+		}
+		s.width = max(listNaturalWidth, widest+s.padding.horizontal())
+	}
+	if _, ok := styleDimension(resolved.Values, "height"); !ok {
+		// The border is drawn inside the arranged rect, so reserve it to
+		// keep every row fully visible at the natural size.
+		s.height = max(listRowHeight, list.rowsHeight()) + 2*s.borderWidth + s.padding.vertical()
+	}
+	return s
+}
+
+func (l *ListWidget) measureStyled(constraints Constraints, resolved internalstyle.Resolved) Size {
+	s := listComponentStyle(l, resolved)
+	return clampSize(s.clampedSize(), constraints)
+}
+
+func (l *ListWidget) drawStyled(ctx *drawContext, resolved internalstyle.Resolved) {
+	l.drawWithStyle(ctx, listComponentStyle(l, resolved))
+}
+
 func selectPopupComponentStyle(popup *selectPopupWidget, resolved internalstyle.Resolved) componentStyle {
 	s := defaultComponentStyle()
 	s.background = color(1, 1, 1)
