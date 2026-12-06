@@ -41,6 +41,11 @@ func init() {
 	fontScanLookup = fontScanResolve
 }
 
+// cachedSystemFace is an optional platform cache of parsed fallback faces.
+// Windows installs it so every text face (size, weight, style) shares one
+// parse of a multi-megabyte CJK collection instead of parsing it again.
+var cachedSystemFace func(FontRef) *font.Face
+
 // goTextShaper is the complex-text engine of one Face: the parsed primary
 // font, reusable segmenter/shaper state, and the parsed fallback fonts.
 type goTextShaper struct {
@@ -102,13 +107,19 @@ func (s *goTextShaper) fallbackFace(r rune) *font.Face {
 	if face, ok := s.fallbacks[ref]; ok {
 		return face
 	}
-	data, err := s.resolver.dataForPath(ref.Path)
-	if err != nil {
-		return nil
+	var face *font.Face
+	if cachedSystemFace != nil {
+		face = cachedSystemFace(ref)
 	}
-	face, err := parseGoTextFace(data, ref.FaceIndex)
-	if err != nil {
-		return nil
+	if face == nil {
+		data, err := s.resolver.dataForPath(ref.Path)
+		if err != nil {
+			return nil
+		}
+		face, err = parseGoTextFace(data, ref.FaceIndex)
+		if err != nil {
+			return nil
+		}
 	}
 	s.fallbacks[ref] = face
 	return face

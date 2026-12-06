@@ -14,6 +14,7 @@
 - 彩色 emoji 未支持，部分字符落在灰度字体或 notdef。
 - `font-weight`/`font-style` 在没有对应字体文件时用掩膜级合成近似：粗体对覆盖位图做 1px 膨胀，斜体按行错切（`SetSyntheticBold`/`SetSyntheticItalic`）；字距与前移不变，编辑光标位置仍按原始 advance 计算。
 - Windows 通过 `font_windows.go` 枚举系统字体做回退；其他平台见 `font_other.go`。
+- Windows 纯 Go 路径（`font_windows_gotext.go`）对每个字体文件只做一次 go-text 解析，覆盖检查与所有字号/样式的整形共享同一个 `*font.Face`；字体字节也由 `windowsReadFontFile` 统一缓存，避免同一 TTC 被重复读取或按字号重复解析。cgo 路径仍使用 x/image 的字体集合解析。
 
 已验证的支持矩阵与证据等级见 [doc/兼容性.md](../../doc/兼容性.md)。
 
